@@ -947,7 +947,6 @@ def as_str(v, default=""):
     return str(v)
 
 
-
 def as_bool(v, default=None):
     """把记录字段安全地取为 bool / None——**脏布尔值**的归一出口（单一出口，v1.9.9）。
 
@@ -1279,7 +1278,6 @@ def age_exceeds(candidate, reference, days):
         return (r - c) > timedelta(days=days)
     except (TypeError, OverflowError):
         return False
-
 
 
 def age_in_days(candidate, reference):

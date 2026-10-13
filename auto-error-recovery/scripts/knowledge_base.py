@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-修复经验知识库（auto-error-recovery 1.10.3 · knowledge_base 模块）- 支持去重、命中率排序、
+修复经验知识库（auto-error-recovery 1.10.4 · knowledge_base 模块）- 支持去重、命中率排序、
 过时标记和定期维护。
 
 注：本文件 docstring 曾以 v0.3.0 标注，那是该模块最近一次功能变更的小版本；

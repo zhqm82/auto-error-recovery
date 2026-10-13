@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-自动修复执行器（auto-error-recovery 1.10.3 · auto_fix 模块）- 分析错误并执行可修复的动作。
+自动修复执行器（auto-error-recovery 1.10.4 · auto_fix 模块）- 分析错误并执行可修复的动作。
 
 注：本文件 docstring 曾以 v1.4.0 标注，那是该模块最近一次功能变更的小版本；
 包版本为 1.9.10，历史小版本演进见 CHANGELOG.md。

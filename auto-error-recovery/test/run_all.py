@@ -5517,6 +5517,52 @@ def main():
               bool(_ssot58) and not _bad58 and _nscript58 >= 5,
               f"ssot={_ssot58} mismatch={_bad58} script_carriers={_nscript58}")
 
+        # 59a【元守卫】全库**函数内**不得再有裸 `sys.path.insert`（须走 common.sibling_module）。
+        #
+        # 来源（v1.10.4）：v1.10.3 把 **7 处**「sys.path 去重插入 + 懒导入兄弟模块」收敛为
+        # `common.sibling_module` —— 但这条纪律此前**只写在注释里**（7 份实现各自维护），
+        # 新增第 8 处时极易退回裸 insert（长驻进程里 sys.path 无界膨胀）。
+        # 本仓库「同一语义两处实现」已复发 **9 次**，故给新出口**配锁**，而不是再写一段注释。
+        #
+        # 规则（AST 判定所属函数，**不扫文本** —— 注释里的历史说明不该被判违规）：
+        #   · **模块级** → 放行。脚本顶部那段守卫**必须**在 `import common` **之前**执行
+        #     （`common` 还不一定在 sys.path 上），鸡生蛋，无法用 sibling_module 替代。
+        #   · **函数内** → 只允许 `common.py` 的 `sibling_module`。
+        #
+        # ⚠️ 防「半装饰性断言」：若 AST 匹配式写错（例如恒不命中），`_bad59a` 恒为空、
+        #    本条恒绿。故同时要求**正向命中恰好 1 处**（就是 sibling_module 那一处）——
+        #    匹配式一旦失效，这条会转红。
+        _bad59a = []
+        _allow59a = []
+        for _fn59a in sorted(os.listdir(SCRIPTS)):
+            if not _fn59a.endswith(".py"):
+                continue
+            with open(os.path.join(SCRIPTS, _fn59a), encoding="utf-8") as _fh59a:
+                _t59a = ast.parse(_fh59a.read(), filename=_fn59a)
+            _own59a = {}
+            for _n59a in ast.walk(_t59a):
+                if isinstance(_n59a, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for _c59a in ast.walk(_n59a):
+                        _own59a.setdefault(id(_c59a), _n59a.name)
+            for _n59a in ast.walk(_t59a):
+                if not isinstance(_n59a, ast.Call):
+                    continue
+                _f59a = _n59a.func
+                if not (isinstance(_f59a, ast.Attribute) and _f59a.attr == "insert"
+                        and isinstance(_f59a.value, ast.Attribute)
+                        and _f59a.value.attr == "path"):
+                    continue
+                _fnname59a = _own59a.get(id(_n59a))
+                if _fnname59a is None:
+                    continue                      # 模块级：放行
+                if _fn59a == "common.py" and _fnname59a == "sibling_module":
+                    _allow59a.append("%s:%d" % (_fn59a, _n59a.lineno))
+                else:
+                    _bad59a.append("%s:%d in %s()" % (_fn59a, _n59a.lineno, _fnname59a))
+        check("59a no bare sys.path.insert inside a function (must use common.sibling_module)",
+              not _bad59a and len(_allow59a) == 1,
+              f"violations={_bad59a} allowed={_allow59a}")
+
         # ---------------- v1.8.1：写路径的 Unicode**Encode**Error（AST 扫描找到的）----------------
         # 来源：给 `sibling_scan.py` 加 AST 模式后，第一次跑**我们自己的树**就报出 3 处写路径。
         # 构造最小复现确认：JSON 转义 `\ud800` 是**合法 JSON**，`json.loads` 会产出孤立代理对；
