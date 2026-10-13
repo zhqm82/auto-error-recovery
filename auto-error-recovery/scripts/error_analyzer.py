@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-错误分析器（auto-error-recovery 1.10.4 · error_analyzer 模块）- 对错误信息进行分类、
+错误分析器（auto-error-recovery 1.10.9 · error_analyzer 模块）- 对错误信息进行分类、
 提取关键信息，并给出初步修复策略建议。
 
 注：本文件 docstring 曾以 v0.2.0 标注，那是该模块最近一次功能变更的小版本；
@@ -13,10 +13,12 @@
 import json
 import os
 import re
+import sys
 
 from common import (data_dir, atomic_write_json, safe_package_name,
                     JsonArgumentParser,   # 用法错误也守 JSON 契约（v1.9.4）
-                    extract_file_path)    # 路径提取单一出口（v1.9.4）
+                    extract_file_path,    # 路径提取单一出口（v1.9.4）
+                    FILE_TEXT_ENCODING)   # 读文本一律走该口径（utf-8-sig，能剥 BOM）
 
 
 # 常见错误模式与修复策略（内置基础规则，知识库补充更具体的方案）
@@ -115,7 +117,16 @@ ERROR_PATTERNS = [
         "auto_fixable": True,
     },
     {
-        "regex": r"(?i)(MemoryError|内存不足|out of memory|Killed)",
+        # v1.10.7 修复（功能性缺陷 · 误导性建议）：旧正则在 IGNORECASE 下把**裸 `Killed`**
+        # 当作内存不足，于是：实测 "container killed by user" / "build job killed" 都被判成
+        # 内存不足（category=runtime），策略建议「检查内存泄漏、分批处理大数据」——**完全误导**。
+        # 且本规则 priority=3（数值越小越优先）压过 nonzero_exit 的 4，
+        # "Command exited with code 137 (killed by user)" 的退出码信息被一并遮蔽。
+        # 修法：裸 Killed 改为**要求同句出现内存/OOM 语境**（前瞻），使
+        #   "killed by OOM"  → runtime（内存不足，判对）
+        #   "killed by user"  → 不命中本规则 → 落 nonzero_exit（判对）
+        # priority 不动：收紧正则后，两种场景本就分得开，无需再动排序权重。
+        "regex": r"(?i)(MemoryError|内存不足|out of memory|\bKilled\b(?=[^\n]*(?:oom|memory)))",
         "category": "runtime",
         "priority": 3,
         "strategy": "检查是否有内存泄漏（大列表/字典未释放）；使用生成器替代列表；分批处理大数据。",
@@ -160,20 +171,66 @@ def custom_patterns_path():
 
 def load_custom_patterns():
     """读取叠加层规则。缺失 / 损坏 / 结构不对 / 正则编译不过 → 跳过（脏数据不得崩）。"""
+    # v1.10.6 修复（P1 · 静默丢数据）：旧写法 `open(path, "r", encoding="utf-8")` 有两处问题：
+    #   ① **BOM**：与本项目第 164 行自己立的 common.FILE_TEXT_ENCODING("utf-8-sig") 口径相悖，
+    #      带 BOM 的文件首字符变成 U+FEFF，json.load 直接失败；
+    #   ② **非 UTF-8**（中文 Windows 上用记事本/Excel 另存为 GBK 是家常便饭）：
+    #      UnicodeDecodeError 是 ValueError 子类，被下面 `except (OSError, ValueError)`
+    #      接住后 `return []` —— 用户精心添加的规则**全部消失且零提示**，
+    #      analyze 照常返回 {"ok":true,...}，使用者只会看到「我配的规则怎么不生效」。
+    #      同一缺陷类在本项目的 knowledge_base._decode_import_bytes 已处理得很完整
+    #      （FILE_TEXT_ENCODING + errors="replace" + lossy_import_note 点名），
+    #      此处是漏网，且比导入路径更危险（导入失败至少会点名，这里是纯静默）。
+    # 改为二进制读 + 与 _decode_import_bytes 同款的容错解码，并在失败时**点名**。
     try:
-        with open(custom_patterns_path(), "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
+        with open(custom_patterns_path(), "rb") as f:
+            _raw = f.read()
+    except OSError:
+        return []
+    try:
+        _text = _raw.decode(FILE_TEXT_ENCODING, errors="replace")
+    except Exception:
+        return []
+    # v1.10.6：**点名有损解码**（沿用本项目「能写的照写、写不了的必须点名」纪律）。
+    # 只做容错解码是不够的：GBK/GB18030 文件（记事本另存为默认编码，中文 Windows 家常便饭）
+    # 的字节对 UTF-8 而言是非法序列 → 全部落成 U+FFFD → JSON 结构仍合法、**能解析成功**，
+    # 于是规则被「加载」了，但每条正则都成了乱码，**永远不会匹配**。
+    # 从使用者视角这仍是静默失效（「我配的规则怎么不生效」）——所以必须在解码处就点名，
+    # 而不是只在 json 解析失败时说话（那只是本条的一半）。
+    _lossy_n = _text.count("�")
+    if _lossy_n:
+        sys.stderr.write("[analyze] 自定义规则文件含 %d 个无法按 UTF-8 解码的字符，"
+                         "已容错替换；**内容可能已变形，规则可能不匹配**。"
+                         "请把文件另存为 UTF-8（带 BOM 亦可）：%s\n"
+                         % (_lossy_n, custom_patterns_path()))
+    try:
+        data = json.loads(_text)
+    except ValueError:
+        # 解码后仍不是合法 JSON（真损坏）：**点名**后返回空，不静默。
+        # 本模块此前对 sys.stderr 的使用次数为 0，正是「规则不生效却零提示」的成因。
+        sys.stderr.write("[analyze] 自定义规则文件无法解析为 JSON，规则未加载：%s\n"
+                         % custom_patterns_path())
         return []
     if not isinstance(data, list):
         return []
     out = []
+    _skipped = 0
     for p in data:
         if not isinstance(p, dict) or not p.get("regex") or not p.get("category"):
+            continue
+        # v1.10.6 修复（P1 · TypeError 裸栈）：`not p.get("regex")` 只挡 falsy，
+        # 挡不住**truthy 的非字符串**——`{"regex": 123}` 会让 `re.compile(123)` 抛
+        # TypeError: first argument must be string or compiled pattern，
+        # 而 except 只接 re.error → TypeError 穿透 load_custom_patterns → classify_error
+        # → rc=1 + stdout 0 字节，JSON 契约破裂。
+        # 与下一行 priority 的 isinstance 校验对齐（同一函数内原本两套标准）。
+        if not isinstance(p.get("regex"), str):
+            _skipped += 1
             continue
         try:
             re.compile(p["regex"])
         except re.error:
+            _skipped += 1
             continue  # 编译不过的规则直接跳过，不让它拖垮整条分类路径
         # 补齐下游必需的键（v1.7.3 修复）。
         # 缺陷背景：本函数原只校验 regex + category 就放行，但下游按**内置规则的完整
@@ -187,10 +244,24 @@ def load_custom_patterns():
         #   priority     —— 非 int 一律回落 9（最次）；否则排序时 str 与 int 比较会抛 TypeError
         p = dict(p)
         p.setdefault("strategy", "自定义规则：请人工确认处理方式")
-        p.setdefault("auto_fixable", False)
+        # v1.10.9 修复（脏真值 → 下游误判「可自动执行」）：
+        # `setdefault` 只在**键缺失**时生效，对「键存在但值是脏的」毫无作用。
+        # 规则文件是用户手写的 JSON，写成 `"auto_fixable": "false"` 是极常见的笔误，
+        # 而 `bool("false")` 为真 → analyze 输出 "auto_fixable": "false"，
+        # 任何 `if auto_fixable:` 的下游都会认为这条**可以自动执行**。
+        # 方向是「宁可漏判可自动修复」（漏 → 走建议路径，安全），
+        # 不能是「误判可自动修复」（误 → 自动执行未经确认的动作，危险）。
+        # 与紧邻下一行 priority 的 isinstance 校验对齐（同一函数内原本两套标准）。
+        if not isinstance(p.get("auto_fixable"), bool):
+            p["auto_fixable"] = False
         if not isinstance(p.get("priority"), int) or isinstance(p.get("priority"), bool):
             p["priority"] = 9
         out.append(p)
+    # 跳过的规则**点名**：docstring 承诺「脏数据不得崩」，但崩与静默是两个极端——
+    # 用户配了 10 条规则、其中 3 条被跳过却毫无提示，只会看到「我配的规则怎么不生效」。
+    if _skipped:
+        sys.stderr.write("[analyze] 自定义规则中有 %d 条被跳过（regex 非字符串或正则编译不过），"
+                         "有效规则 %d 条\n" % (_skipped, len(out)))
     return out
 
 
@@ -252,23 +323,35 @@ def extract_key_info(message):
         mod_val = next((g for g in mod_match.groups() if g), None)
         if mod_val:
             info["missing_module"] = mod_val
-    code_match = re.search(r"\b(E(?!rror\b)[A-Z]{2,})\b|(?:error|exit code)\s*(\d+)", message, re.IGNORECASE)
-    if code_match:
-        _code_val = next((g for g in code_match.groups() if g), None)
-        # 取不到就**不写这个键**。旧实现无条件赋 None，于是 key_info 里出现
-        # `error_code: None`——「键存在」与「提取到错误码」变成两回事，
-        # 下游若用 `"error_code" in key_info` 判断存在性会得到错误的 True。
-        if _code_val:
-            info["error_code"] = _code_val
+    # v1.10.7 修复（功能性缺陷 · 真正的错误码被系统性遮蔽）：
+    # 旧正则在整体 `re.IGNORECASE` 下让 `[A-Z]{2,}` **同时匹配小写**，于是任何
+    # 「e + ≥2 个字母」的英文词都命中第一个分支。实测：
+    #   "Command 'echo' returned non-zero exit status 1" → error_code="echo"（而非 1）
+    #   "error while evaluating expression"             → error_code="evaluating"
+    #   "failed with errno 2"                            → error_code="errno"
+    #   "No such file or directory: 'exit'"              → error_code="exit"
+    # 而第一组一旦命中，下面的 `next(...)` 就**永远看不到**第二组（数字码）——
+    # 恰是本函数**最有价值**的那个值被遮蔽。
+    # 修法：拆成两次 search，**先试数字码**（更具体、更有用），
+    # errno 风格码单独用 `(?-i:...)` 关掉 IGNORECASE，不再被小写词污染。
+    _code_val = None
+    _m_num = re.search(r"(?:error|exit code|exit status)\s*[:=]?\s*(\d+)", message, re.IGNORECASE)
+    if _m_num:
+        _code_val = _m_num.group(1)
+    else:
+        _m_en = re.search(r"(?-i:\bE(?!rror\b)[A-Z]{2,}\b)", message)
+        if _m_en:
+            _code_val = _m_en.group(0)
+    # 取不到就**不写这个键**（沿用原纪律）：「键存在」与「提取到错误码」必须是一回事，
+    # 否则下游用 `"error_code" in key_info` 判存在性会得到错误的 True。
+    if _code_val:
+        info["error_code"] = _code_val
     return info
 
 
 def infer_root_cause(category, key_info, message):
     """根据错误类别和信息推断根因分类。"""
     msg_lower = message.lower()
-    # 知识过时：错误信息中包含废弃/不再支持等关键词
-    if any(k in msg_lower for k in ["deprecated", "deprecation", "已废弃", "不再支持", "removed", "obsolete", "no longer"]):
-        return "outdated_knowledge"
     # 环境类
     if category in ("permission", "disk_full", "connection", "timeout", "missing_command"):
         return "environment"
@@ -294,6 +377,26 @@ def infer_root_cause(category, key_info, message):
     # 非零退出：需要上下文，默认流程缺陷
     if category == "nonzero_exit":
         return "process_flaw"
+    # 知识过时：v1.10.7 **降级为兜底**。
+    #
+    # 缺陷背景：此前该检查排在**所有 category 分支之前**且用**子串匹配**，于是它会劫持
+    # 分类信息。实测三条（均被误判为 outdated_knowledge，实际根因分别是 environment /
+    # knowledge_gap / carelessness）：
+    #   "PermissionError: [Errno 13] Permission denied: 'removed.txt'"
+    #       ↑ 子串 `removed` 命中的是**文件名**
+    #   "ModuleNotFoundError: No module named 'x' (no longer available)"
+    #       ↑ 子串 `no longer` 命中的是**描述性文字**
+    #   "TypeError: obsolete_api() takes 0 args"
+    #       ↑ 子串 `obsolete` 命中的是**函数名**
+    # 函数收了 `category` 参数却在该分支完全不用它 —— 这正是「顺序 + 裸子串」的典型危害。
+    # 修法两步：① 降到所有 category 分支**之后**（只有 category 给不出结论时才生效）；
+    #          ② 删掉 `removed` / `no longer` 两个过宽的词（前者匹配文件名、后者匹配描述），
+    #             保留信号明确的 deprecated / deprecation / 已废弃 / 不再支持 / obsolete。
+    # 代价（诚实记录）：一条**既**命中已知 category **又**提到 deprecated 的消息，
+    # 现在按 category 归因而非 outdated_knowledge。这是有意的取舍——
+    # 「先按错误类别归因，类别说不动时再看是否过时」，比「一个词就改写整条归因」可靠。
+    if any(k in msg_lower for k in ["deprecated", "deprecation", "已废弃", "不再支持", "obsolete"]):
+        return "outdated_knowledge"
     return "unclassified"
 
 

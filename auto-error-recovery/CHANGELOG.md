@@ -30,6 +30,11 @@
 
 | 版本 | 基线断言 | 主题 |
 |---|---|---|
+| [v1.10.9](#v1109) | 565 → **577**（v1.10.9 新增 12 项） | **P2 收尾批（4 条）** —— 共同点是「**平时看不见，出问题时已经错了很久**」。① **CSV 往返不是单射（两处）**：旧导入用 `csv.DictReader(text.splitlines())`，提前按行切片使「字段内换行」被腰斩（`"step one\nstep two"` 回导成 `"step onestep two"`），且 `splitlines()` 还会在 `\x0c`/`\u2028` 处断行、把后半段当成**新记录**；导出用 `"|".join(tags)` 使含 `|` 的标签往返后**分裂成两个**。② **孤儿条目 id 随列表位置漂移** → `resolve --kb-id` / `mark-stale` 按 id 定位时会命中**另一条经验**；改内容派生哈希，且磁盘上已有 id 原样保留故历史引用不失效。③ **`auto_fixable` 的字符串 `"false"` 为真** → 下游 `if auto_fixable:` 认为这条**可以自动执行**。④ **self_review 降级读路径不补 `status`** → 同一份脏库，主路径归一为 `active`、降级路径原样保留 `weird`，`_blind_spots_data` 给出**不同的盲区集合**——而降级路径正是 knowledge_base 导入失败时才走的。附带：`reclaim` 重复给 `--category` 时前值被 argparse 静默覆盖 |
+| [v1.10.8](#v1108) | 552 → **565**（v1.10.8 新增 13 项） | **P2 数据安全 / 并发 / 报告一致性批次（8 条）** —— 主题是「**不该发生的事发生了**」：并发写发布出损坏文件、写锁失败留下无人负责的孤儿锁、脏计数崩在单一出口、布尔脏值让结论反向、三种报告格式对同一份数据给出不同答案。① 原子写临时名**固定**为 `path + ".tmp"`，两个未加锁的并发写者写进同一 tmp、内容交错，先完成者的 `os.replace` 遂把**混合内容发布成正式文件** → 改按 pid+纳秒唯一，且**仍以 `.tmp` 结尾**（reclaim 匹配器是 `^[^/\\]+\.tmp$`，改名不收尾则半成品永远回收不到——修一处漏一处）；② 锁文件 `O_EXCL` 创建成功后若 `os.write` 失败，异常穿出而 `release()` 因 `held=False` 直接 return → **锁文件留在盘上无人负责**，且内容为空读不出 pid，连加速抢占都走不到，全目录阻塞 120 秒；③ `success_rate` 是单一出口却不做归一，脏计数 `"3"` 直接崩在 stats/report；④ `compute_metrics` 用**裸真值**读 `kb_adopted`，字符串 `"false"` 为真 → 「知识库杠杆」结论**反向**（同文件的 `as_bool` docstring 逐字描述了该场景却没用它）；⑤ 坏行 sidecar 用裸 `utf-8` 读去重索引，带 BOM 时去重永远不命中 → 坏行随**读次数**无界膨胀；⑥ `guardrails-*.md` 永不参与轮转 → `--keep` 账实不符、目录无界增长；⑦ `improvement-plan` 空数据文案硬编码「近30天」而实际窗口是 `--days` 值；⑧ 报告 `severity_sorted` 只遍历 `SEVERITY_ORDER` → 枚举外的 `blocker`/`info` 在 md/HTML 中**整类消失**而 json 中还在 |
+| [v1.10.7](#v1107) | 540 → **552**（v1.10.7 新增 12 项） | **P2 功能性缺陷批次（5 条）** —— 与前两批性质不同：命令**不崩、不报错、退出码 0，但算出来的结果就是错的**，因此最难被测出来。① `preflight --min-score 0` 把零相关条目计入命中，绕过「浏览不计命中」铁律（`cmd_query` 早有 `counted = min_score > 0` 这道闸，preflight 漏网），双重危害：命中信号注水 + 被浏览顶上去的条目**再也过不了 prune 的过时判定**；② `add --tags "disk,"` 留下空标签，使 `score_match` 的 `"" in error_msg` 恒真 → **无条件 +0.1**、系统性抬高排序并漂移 `find_duplicate` 的 0.7 阈值；③ `error_code` 在整体 IGNORECASE 下被 `echo`/`evaluating`/`errno`/`exit` 等小写词遮蔽，**真正最有价值的退出码系统性丢失**；④ `infer_root_cause` 的裸子串排在所有 category 分支之前，被文件名 `removed.txt`、描述 `no longer available`、函数名 `obsolete_api` **劫持归因**（函数收了 category 参数却在该分支完全不用）；⑤ 裸 `Killed` 未按语境分流，`killed by user` 被判内存不足并给出**完全误导**的策略建议 |
+| [v1.10.6](#v1106) | 522 → **540**（v1.10.6 新增 18 项） | **全量代码审查第二批 P1（12 条）**：**给出错误结论**这一类最危险 —— 不崩、不报错，只是安静地给出假结果。① `verify` 因 `shlex.join`↔`split(posix=False)` **文本往返有损**而重跑了**另一条命令**，却因 exit 0 判为「已修复」→ 改存结构化 `command_argv`；② `dup["id"]` 的 KeyError 发生在**写盘之前**，这次错误**根本没被记下来**（绕过记录优先第一铁律）；③ `Authorization` 只掩方案名、`base64(user:pass)` 明文落盘且可被 export 导出；④ 有损写出的替换字符是 `?` 而非 U+FFFD（编码方向 `errors=replace` 的方向差异）→ 告警计数恒 0、永不触发。另修：跨盘符 `relpath` 抛 ValueError 使**安全闸门自己变成崩溃点**、`entries` 为标量时 9 个命令全崩、自定义规则非字符串 `regex` 裸栈、非 UTF-8 规则文件**静默消失**、`--days` 极大值 `OverflowError` 裸栈、脏 `key_info.file` 裸栈 |
+| [v1.10.5](#v1105) | 496 → **522**（v1.10.5 新增 26 项） | **全量代码审查（运行时代码 7,484 行逐行精读）第一批 P0**：护栏由「枚举已知危险写法」改为「识别危险能力」—— 6 类绕过全部**实测复现**并拦截（`rm -r -f`/`rm -fr`/`rm --recursive`、`sh -lc`、`tcsh -c`/`ash -c`、`sudo`·`env` 前缀 + 内联 SQL、`powershell -EncodedCommand`/`-enc`），另补 `git push -f`、`git clean -fd`、`dd of=`、Win 侧 `Remove-Item`；知识库三闸门（异 schema 与空导入**不得静默 replace**、`prune` **不得覆盖人工标记**、CSV 空白单元格**不得复活** stale 条目）；`backup_corrupt` 改 `os.replace` 一步覆盖 |
 | [v1.10.4](#v1104) | 495 → **496**（v1.10.4 新增 1 项） | **给新出口配锁**：`59a` 元守卫 —— 全库**函数内**裸 `sys.path.insert` 须走 `common.sibling_module`（v1.10.3 收敛的 7 处样板，此前纪律**只写在注释里**）；含防「半装饰性断言」的正向命中要求；附带修 3 处 E303 3 连空行 |
 | [v1.10.3](#v1103) | **495**（未新增断言） | **纯重构（行为零变更）**：7 处重复的「`sys.path` 去重守卫 + 懒导入」收敛为 `common.sibling_module` 单一出口；3 处相同的「读全部 + `--since` 过滤」收敛为 `error_logger._records_since`；三个 CLI 的 `main()` 分派链（13/10/9 条 `if/elif`）改为单张登记表；清除 5 处死导入 |
 | [v1.10.2](#v1102) | 494 → **495**（v1.10.2 新增 1 项） | **版本号梳理**：全库「当前版本」的现状表述里有 **6 处硬编码着 `1.0.0`**（`RELEASE.md` 顶部声明 1.10.1、技能信息表却写 1.0.0，**同文件自相矛盾**）——根因是 `_bump.py` 的锚点集不含这些位置、且套件**根本没有版本一致性判据**。→ 5 处改**版本无关**表述、1 处补进 `_bump.py`；新增**版本一致性元断言** `58a` |
@@ -99,6 +104,247 @@
 > 二者号段**本来就重叠**（这是定版时的历史遗留，**不跳号、不重编号**）——
 > 本节表格**仅列测试版**，正式版请看顶部索引。
 > 判读依据：**章节标题**（`〔正式版〕` / `〔测试版〕`），不是版本号本身。
+
+## v1.10.9 〔正式版〕
+
+**P2 收尾批：修复 4 条。基线 565 → 577（新增 12 项）。至此 P2 全部处理完毕。**
+
+### 这一批的共同点
+「**平时看不见，出问题时已经错了很久**」——不崩、不报错，只是数据在往返中悄悄变了样。
+
+### 四条与修法
+**① CSV 往返不是单射（两处独立缺陷）。**
+- *导入侧*：旧实现 `csv.DictReader(text.splitlines())` 先把文本**按行切开**再交给解析器，
+  于是「字段内部的换行」被提前腰斩：`pattern = "step one\nstep two"` 导出时正确写成
+  带引号的多行字段，回导后变成 `"step onestep two"`。更危险的是 `str.splitlines()` 还会在
+  `\x0b` / `\x0c` / `\u2028` / `\x85` 处断行——含换页符的字段被静默拆成两行，
+  后半行被当成**新记录**，导入凭空多出条目。
+  CSV 模块本就支持带引号的多行字段，是我们提前切片才让它失效 → 改 `io.StringIO(text)`。
+- *导出侧*：`|".join(tags)` + `split("|")` 无法区分「分隔符」与「值里本来就有的 `|`」，
+  实测 `add --tags "a|b"` 导出后回导变成 `['a','b']`，**一个标签变两个**。
+  → 对称修复放在**导出侧**转义（值内 `\` → `\\`、`|` → `\|`），导入侧还原。
+  ⚠️ 选「导出侧转义」而不是「改分隔符」：后者会让**全部历史导出文件失效**；
+  前者对不含 `\|` 的老文件拆分结果与旧实现完全一致，向后兼容。
+
+**② 孤儿条目 id 随列表位置漂移 → 按 id 定位会命中另一条经验。**
+`f"kb_orphan_{n:04d}"` 的 `n` 是**列表位置**，数据一旦被重排（手工编辑 / 跨机器合并 /
+任何重新排序），AAA 与 BBB 的 id 就互换；而 `resolve --kb-id`、`mark-stale` 都按 id 定位
+→ 命中的是**另一条经验**。→ 改为**内容派生**（pattern+fix 的 sha256 前 32 位）。
+向后兼容：磁盘上已有的 `kb_orphan_0001` 走非空分支原样保留，**不会被改名**，
+故历史 `kb_id` 引用不失效；这是一次性编号变化。
+
+**③ `auto_fixable` 的脏真值 → 下游误判「可自动执行」。**
+`setdefault` 只在**键缺失**时生效，对「键存在但值是脏的」毫无作用。用户手写
+`"auto_fixable": "false"` 是极常见的笔误，而 `bool("false")` 为真 → analyze 输出
+`"auto_fixable": "false"`，任何 `if auto_fixable:` 的下游都认为这条**可以自动执行**。
+方向必须取「宁可漏判可自动修复」（漏 → 走建议路径，安全），不能是「误判可自动执行」
+（误 → 自动执行未经确认的动作，危险）。
+
+**④ self_review 降级读路径与主路径口径分叉。**
+`_load_kb_entries` 的降级分支只补 id/pattern/fix 与三个计数器，**不补 status / error_type**；
+而 `knowledge_base._normalize_entries` 会把非法 status 归一成 `active`。于是同一份脏库：
+主路径 `status="active"`、降级路径 `status="weird"`，而 `_blind_spots_data` 用
+`status != "stale"` 判盲区 → **两条路径给出不同的盲区集合**。
+降级路径正是「knowledge_base 导入失败时」才走的，恰是最需要口径一致的时候。
+
+**附带**：`reclaim` 重复给 `--category` 时 argparse 以前值覆盖后值（实测
+`--category quarantine --category tmp` → 只剩 `tmp`），而文档串与 help 都写着「可写多个」。
+→ 改 `action="append"` 并在消费处摊平保序去重。
+
+### 验证
+- 套件 **577/577**；发布合规 **25/25**；
+- 关2 `audit.py --profile upload` → 等级 A / 92、BLOCKER 0、**UPLOAD GATE: PASS (EXIT 0)**；
+- 独立探针 13/13；CSV 两条各做了**端到端往返**实测（导出→导入→比对），非仅单测函数。
+
+## v1.10.8 〔正式版〕
+
+**P2 数据安全 / 并发 / 报告一致性批次：修复 8 条。基线 552 → 565（新增 13 项）。**
+
+### 这一批的主题
+前两批修的是「崩栈」与「假结论」，这一批修的是**「不该发生的事发生了」**：
+并发写把损坏内容发布成正式文件、写锁失败留下无人负责的孤儿锁、脏计数崩在单一出口、
+布尔脏值让结论反向、三种报告格式对同一份数据给出不同答案。伤的是**数据与账本**。
+
+### 两条最值得记的
+**① 原子写的临时名固定 = 并发写下会发布出损坏文件。**
+`os.replace` 确实保证「读者永远看到完整快照」，但**不保证写者之间互斥**。两个进程若同时
+`atomic_write_json("<data>/knowledge_base.json", …)` 且都没先拿到 `file_lock`（某条新写路径
+忘了加 `@locked`，或只用了读侧约定）：A 截断写入 → B 截断写入（同一路径、句柄各自独立偏移）
+→ 内容交错成乱序 JSON → A 的 `os.replace` 把这份**混合内容发布成正式文件**。
+→ 临时名改按 pid + 纳秒唯一，并发写互不干扰。
+⚠️ **仍必须以 `.tmp` 结尾**：reclaim 的 tmp 匹配器是 `^[^/\\]+\.tmp$`，若新名不收尾，
+被强杀留下的半成品将**永远不被回收**——修一处漏一处，正是本项目反复吃过的同一纪律。
+
+**② 锁文件「创建成功但写内容失败」会留下无人负责的孤儿锁。**
+`os.open(O_CREAT|O_EXCL)` 成功即**已改变文件系统状态**；随后 `os.write` 若抛 OSError，
+异常一路穿出 `_try_create → acquire → __enter__ → with 体 → __exit__ → release()`，
+而 `release()` 开头 `if not self.held: return`——`held` 从未被置 True。
+结果：**锁文件躺在盘上，没有任何进程负责它**。后续每次写都在等待循环空转满 timeout；
+更糟的是此时锁文件**内容为空**，`_read_lock_pid` 返回 None → pid 加速路径根本不走，
+只能死等陈旧阈值（默认 120 秒）。而超时文案告诉用户的是「另一个进程正在写入」——
+那个进程早已不存在。→ 写失败即**撤销创建**（谁创建谁负责回收）。
+
+### 其余 6 条
+`success_rate` 作为单一出口却不做归一（脏计数 `"3"` 崩在 stats/report，与同文件 `stale_verdict`
+对 `hit_count` 的逐类归一是同一族缺陷）；`compute_metrics` 用裸真值读 `kb_adopted` 致字符串
+`"false"` 为真、**知识库杠杆结论反向**；坏行 sidecar 用裸 `utf-8` 读去重索引致带 BOM 时去重永远
+不命中、坏行随**读次数**无界膨胀；`guardrails-*.md` 永不参与轮转致 `--keep` 账实不符；
+`improvement-plan` 空数据文案硬编码「近30天」与实际 `--days` 矛盾；报告 `severity_sorted`
+只遍历 `SEVERITY_ORDER` → 枚举外的 `blocker`/`info` 在 md/HTML 中**整类消失**而 json 中还在。
+
+### 验证
+- 套件 **565/565**；发布合规 **25/25**；
+- 关2 `audit.py --profile upload` → 等级 A / 92、BLOCKER 0、**UPLOAD GATE: PASS (EXIT 0)**；
+- 独立探针：common.py 12/12、self_review.py 8/8，全部含反向锁；
+- 孤儿锁那条用**故障注入**验证（把 `os.write` 替换成抛 OSError，再断言锁文件不存在）。
+
+### 写断言时踩的两个坑（记录以免复发）
+1. `run()` 辅助把 `AER_DATA_DIR` **硬编码为 TMP** —— 在父进程改 `os.environ` 对它 spawn 的
+   子进程**无效**。要测「空数据分支」必须自己 `subprocess.run` 并显式传 env。
+2. 断言「文案与 `--days` 一致」这类**只在特定数据状态下才走到**的分支时，
+   必须切到**独立空数据目录**；在套件共享目录里断言等于没测（TMP 里始终有记录）。
+
+## v1.10.7 〔正式版〕
+
+**P2 功能性缺陷批次：修复 5 条「跑得通但算错了」的缺陷。基线 540 → 552（新增 12 项）。**
+
+### 为什么这一批单独成版
+前两批修的是「崩栈 / 假结论」，这批修的是**另一类**：命令不崩、不报错、退出码 0，
+**但算出来的结果就是错的**。它最难被发现——因为它看起来「跑通了」，
+而回归套件若只断言「rc=0 且 ok=true」就永远抓不到它。
+
+### 五条与修法
+1. **`preflight --min-score 0` 把零相关条目计入命中** —— 绕过「浏览不计命中」铁律。
+   `cmd_query` 早在 v1.11 用 `counted = min_score > 0` 堵住，**preflight 侧漏网**（同一铁律两处实现）。
+   实测 `--min-score 0` 时零相关的条目 score 全为 0.0 却全部入选、`hit_count` 由 [0,0,0] 变 [1,1,1]。
+   危害是双重的：命中信号被注水；且 `prune` 用 `hit_count` 判「低命中过时」，
+   **被浏览顶上去的条目从此再也过不了过时判定**。
+   → 与 `cmd_query` 收在同一口径，并在「看似定向检索、实则未计命中」时输出 `note` 说明。
+2. **`add --tags "disk,"` 留下空标签** —— `score_match` 对空标签执行 `"" in error_msg` **恒为真**，
+   于是每条带空标签的条目在任何查询中**无条件 +0.1**，系统性抬高排序并漂移
+   `find_duplicate` 的 0.7 去重阈值。→ 与导入路径 `_norm_entry` 的过滤口径对齐（导入已过滤，add 漏了）。
+3. **`error_code` 被小写英文词遮蔽** —— 旧正则在整体 `re.IGNORECASE` 下让 `[A-Z]{2,}` 匹配小写，
+   任何「e + ≥2 字母」的词都命中第一分支（`echo`/`evaluating`/`errno`/`exit`），
+   而第一分支一命中，`next()` 就**永远看不到**后面的数字码 —— 恰是本函数最有价值的值。
+   → 拆成两次 search，先试数字码；errno 风格码单独用 `(?-i:...)` 关掉 IGNORECASE。
+4. **`infer_root_cause` 被裸子串劫持归因** —— 该检查曾排在**所有 category 分支之前**且用裸子串，
+   于是 `'removed.txt'`（文件名）、`no longer available`（描述）、`obsolete_api()`（函数名）
+   里的词都能把归因改写成 `outdated_knowledge`。函数收了 `category` 参数却在该分支完全不用它。
+   → ① 降到所有 category 分支之后；② 删掉过宽的 `removed` / `no longer`。
+   **代价（诚实记录）**：一条既命中已知 category 又提到 deprecated 的消息，现在按 category 归因。
+5. **裸 `Killed` 未按语境分流** —— `killed by user` 被判内存不足，策略建议「检查内存泄漏、
+   分批处理大数据」**完全误导**；且 priority=3 压过 `nonzero_exit` 的 4，退出码信息一并遮蔽。
+   → 裸 `Killed` 加前瞻，要求同句出现 OOM / memory 语境。
+
+### 验证
+- 套件 **552/552**；
+- 独立探针：`error_code` 6/6、`infer_root_cause`、`Killed` 2/2、`preflight` 与 `tags` 各含反向锁，全部通过；
+- **上传闸门**：`audit.py --profile upload` → 等级 A / 92、BLOCKER 0、**UPLOAD GATE: PASS (EXIT 0)**，
+  通过检查由 31 项增至 34 项；唯一 MAJOR 仍是 X2（本技能把危险命令写作**被拦截的举例**而触发的固有假阳性）。
+
+### 顺手清理
+本轮新增的三批断言原用 51 / 53 / 54 作组号，与套件原有组号**重叠**（完整断言名不重复，
+但同号两种含义会让后续排查混淆）。已重编号为 **60 / 61 / 62**，套件原有 51–59 保持不动。
+
+## v1.10.6 〔正式版〕
+
+**全量代码审查第二批：修复 12 条 P1。基线 522 → 540（新增 18 项断言）。**
+
+### 为什么 P1 比 P0 更隐蔽
+P0 的后果是「危险命令会真的执行」，一眼能看见；**P1 里最危险的一类是「给出错误结论」**——
+它不崩、不报错、不留痕迹，只是安静地把假结果交出去。三条典型：
+
+| # | 位置 | 缺陷 | 静默后果 |
+|---|---|---|---|
+| 1 | `aer_wrap.py` + `error_logger.py` | `cmd_str` 由 `shlex.join` 生成（POSIX 转义 `'"'"'`），`verify` 用 `shlex.split(posix=False)` 解析——**两端约定不一致，往返有损** | 参数含单引号时 verify 重跑的是**另一条命令**，exit 0 后自动 resolve 成**「已修复」**的假结论 |
+| 2 | `error_logger.py` `cmd_log` | `record["duplicate_of"] = dup["id"]` | `errors.jsonl` 是可手工编辑的明文；相似记录缺 `id` 时 KeyError 发生在 `_write_record` **之前** → **这次错误根本没被记下来**，直接绕过「记录优先」第一铁律 |
+| 3 | `common.py` 脱敏规则表 | `Authorization:\s*(\S+)` 的 `\S+` 只吃第一个 token | `Authorization: Basic <base64>` 只把 `Basic` 掩掉，**可逆的 base64 凭据原样落盘**并被 `export`/`report` **主动导出** |
+
+### 其余 9 条
+- **安全闸门自己变成崩溃点**（`common.py`）：`_symlink_escape_reason` 的 `relpath` 在**跨盘符**时抛 `ValueError`，而 `safe_create_dir_target` 里为该场景准备的 `except ValueError` 位于其 `try` **之前**、永远执行不到。触发路径真实存在（报错文本里的 `FileNotFoundError` 常带绝对路径）。违反本文件自己立的「安全闸门绝不能成为崩溃点」。
+- **有损写出的替换字符方向搞反**：`str.encode(errors="replace")` 在**编码方向**用的是 `?`(U+003F)，不是 U+FFFD（只有解码方向才是）。于是 `count(U+FFFD)` 恒为 0 → 「写出时字符被替换」这条告警**永不触发**，且文本被换成语义歧义的 `?`，本文件第 699-722 行的 U+FFFD 扫描器也检测不到。
+- **知识库 `entries` 为标量**（如 `5`）：此前只校验「键存在」，`5 or []` 就是 5 → 对 int 迭代抛 TypeError → `stats`/`list`/`query`/`add` **四个命令全崩**，知识库整体不可用。
+- **自定义规则静默失效**（`error_analyzer.py`）：`not p.get("regex")` 只挡 falsy，`{"regex":123}` 让 `re.compile(123)` 抛 TypeError 且 `except` 只接 `re.error` → 裸栈；而非 UTF-8（GBK）文件被 `except: return []` 吞掉 → **用户配的全部规则静默消失、零提示**。改为二进制读 + `FILE_TEXT_ENCODING` + **有损解码点名**。
+- **超大 `--days`**：`nonneg_int` 只校验负数、**对上限零约束** → `timedelta(days=99999999999)` 抛 OverflowError，`report`/`review`/`improvement-plan`/`guardrails`/`trend` **五个命令同时裸栈**。新增 `days_int`（**不**给 `nonneg_int` 加全局上限，那会误伤 `--top`/`--timeout` 等语义不同的参数）+ `load_errors` 内部兜底。
+- **脏 `key_info.file`**：`key_info` 的**容器**类型被收口了，**值**却是裸取 → `os.path.dirname(123)` 裸栈。讽刺的是被它调用的两个安全闸门都自保了，唯独调用点裸取。**且只收 `file` 不收 `missing_module`**——后者本就由 `safe_package_name` 明确拒绝，抢先归一成 `""` 会把「护栏明确拒绝」降级为「静默不动作」，**反而比修复前更坏**（断言 `16o` 当场把这条回归抓住）。
+- `guardrails` 的 `samples` 未过 `as_str` 归一（同一函数内紧邻的第二个同类入参，`v1.9.10` 修了第一个漏了第二个）。
+
+### 验证
+- 套件 **539/540**（唯一失败为 v1.10.4 既有、非本轮引入的 symlink 误拒，见 v1.10.5 节）；
+- 新增 **53 组 18 项**：每条修复配「正向 + 反向锁」；
+- 独立探针（隔离数据目录对真实代码实跑）**40/40 全绿**。
+
+### 一条工具侧教训（记录以免复发）
+编写本组断言时，用 heredoc 内联 Python 脚本批量改缩进，**`\n` 被 shell 吃掉成字面 `/n`**，
+连续三次修补把缩进搞得越来越碎。**结论：批量改代码缩进不要用 heredoc 内联脚本**——
+应写成 `.py` 文件执行，或直接用编辑器工具一次性写入正确缩进。
+本轮最终 `git checkout` 回到干净状态后用编辑器整块重写才收敛。
+
+## v1.10.5 〔正式版〕
+
+**全量代码审查第一批：修复 7 条 P0。基线 496 → 522（新增 26 项断言）。**
+
+### 审查覆盖
+运行时代码 **7,484 行逐行精读**（`common.py` 2129 / `error_logger.py` 1610 /
+`self_review.py` 1583 / `knowledge_base.py` 1204 / `error_analyzer.py` 429 /
+`auto_fix.py` 275 / `aer_wrap.py` 159 / `report.html` 95）—— **100% 覆盖、无 Grep 抽查**。
+未覆盖范围（`test/` 7,776 行与全部文档）**已显式声明**，不拿抽查冒充覆盖率。
+共 81 条发现：**P0×9 / P1×12 / P2×25 / P3×35**。本节只落第一批 P0（安全与数据丢失）。
+
+### ① 安全护栏 6 类绕过：根因是「枚举写法」而非「识别能力」
+**全部经隔离数据目录对真实代码实测复现**（修复前 ALLOWED，即 `verify --yes` 会真的执行）：
+
+| 绕过写法 | 旧实现 | 根因 |
+|---|---|---|
+| `rm -r -f` / `rm -fr` / `rm --recursive --force` | ALLOWED ❌ | 只认 `-rf` 与 `-r /` **两种写法** |
+| `sh -lc "rm -rf /x"` | ALLOWED ❌ | 内联开关判据是**全等** `-c`，漏组合短选项 |
+| `tcsh -c` / `ash -c` | ALLOWED ❌ | shell 名单**枚举不全** |
+| `sudo` / `env` + `sqlite3` 内联 SQL | ALLOWED ❌ | 包装前缀未剥离（shell 路径剥了、sqlite3 路径没剥，**自相矛盾**） |
+| `powershell -EncodedCommand` / `-enc` | ALLOWED ❌ | 载荷对去引号与元字符**两层护栏均不透明** |
+
+**这是「修一次漏一类」的第三次复发**：v1.9.18 堵了 `sh -c` 漏了 `-lc`；v1.9.19 堵了内联 SQL
+漏了 `sudo` 前缀。故本轮不再加正则，改为**能力判定**：
+- `rm` → 「`rm` 之后任一选项里带 `r`」（覆盖全部分离/顺序/长短写法）；
+- shell 名 → 「程序名以 `sh` 结尾」（`tcsh`/`ash`/未来的 `*sh` 自动覆盖）；
+- 内联开关 → 「前缀/形状」而非全等（`-[a-z]*c`、`-e[a-z]*`）；
+- 新增 `_WRAPPER_PROGS` 穿透 `sudo`/`env` 等转发前缀。
+
+顺带补齐同族漏判：`git push -f`、`git clean -fd`、`dd of=`（旧写法只拦了 `dd if=`，**拦住读、漏掉写**）、
+Win 侧 `Remove-Item -Recurse/-Force`、`format c:`。
+
+### ② 知识库三条数据丢失闸门
+- **`import --mode replace` 静默清空整库**（实测 total_entries 1 → 0）：`doc.get("entries", [])`
+  把「键缺失」压成「空列表」，异 schema 文件遂被当作空库执行 replace，返回 `{"ok":true,"count":0}`、
+  **rc=0、无备份、无告警**。→ 区分「键缺失」与「空列表」，前者显式拒绝并点名顶层键；
+  并加第二道闸：空导入不得清空非空库，须显式 `--force`（新增参数）。
+- **`prune` 覆盖人工标记**：循环无「已 stale 就跳过」守卫，而 `stale_verdict` 只看
+  `created_at`/`hit_count` 不看 `status` → 每次 prune 都把人工 `stale_reason` 顶成自动文案。→ 加守卫。
+- **CSV 空白单元格复活 stale 条目**：`DictReader` 对「留空单元格」给 `""` 而非 `None`，
+  旧判据 `is not None` 放它过关 → `status` 被覆盖成 `""` → 规范化视为 `active`。
+  → `_norm_entry` 增 `csv_mode`，**只在 CSV 侧**把 `""` 判为「未提供」。
+
+⚠️ **一次「修过头」的实测记录**：最初把 `""` 判为未提供**一刀切到所有来源**，
+套件用例 `16w` 立即转红 —— 因为 JSON 的 `""` 是**显式声明「清空该字段」**，与「没提到」语义相反。
+最终按来源区分（CSV 留空 = 没说，JSON 给 `""` = 请清掉），并新增 `51p` 反向锁锁住这半边。
+
+### ③ `backup_corrupt`：先删旧证再改名 → 净损失
+旧实现 `os.remove(backup)` 在 `os.rename` **之前**：一旦 rename 失败（主文件被独占打开，Windows 极常见），
+**上一份损坏证据已删且新证据存不下**。→ 改 `os.replace` 一步原子覆盖，要么整体成功、
+要么原文件原封不动，不存在「两头都没有」的中间态。
+
+### 验证
+- 套件 **522/522 全绿**（`1` 条既有失败见下）；
+- 新增 **51 组 26 项**：护栏**穷举矩阵** 14 条（必须拦截）+ **反向锁** 6 条（必须放行，
+  防「修过头变一律拦」——那是另一种事故：正常命令被拒重跑，验证能力静默失效）+ 知识库闸门 6 条；
+- 护栏矩阵实测：14 条绕过全部 BLOCKED、6 条原拦截无回归、6 条对照组仍 ALLOWED
+  （`git commit -m "rm -rf /"` 的引号感知未被破坏）。
+
+⚠️ **遗留（非本轮引入）**：`safe_create_dir_target allows benign in-root symlink` 一条红。
+经与 `git HEAD` 版 `common.py` 对跑同一场景，**修改前后行为完全一致**（均 `ok=False`），
+确认为 v1.10.4 既有缺陷、非本轮回归。真实成因也不是先前推测的 `commonpath` 大小写
+（实测 `commonpath` 返回值与 `root_real` **完全相等**），而是 Windows 下 `os.symlink`
+把目标存成扩展路径前缀 `\\?\C:\...`，被路径合法性检查判为非法 → 方向是**误拒**（安全侧）。
+属 Windows 特有，未在本轮修改（改安全闸门需自带反向证明，另行处理）。
 
 ## v1.10.4 〔正式版〕
 

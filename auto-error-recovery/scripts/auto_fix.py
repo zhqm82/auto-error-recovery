@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-自动修复执行器（auto-error-recovery 1.10.4 · auto_fix 模块）- 分析错误并执行可修复的动作。
+自动修复执行器（auto-error-recovery 1.10.9 · auto_fix 模块）- 分析错误并执行可修复的动作。
 
 注：本文件 docstring 曾以 v1.4.0 标注，那是该模块最近一次功能变更的小版本；
 包版本为 1.9.10，历史小版本演进见 CHANGELOG.md。
@@ -205,6 +205,25 @@ def cmd_fix(args):
         # 于是出现「修复逻辑用的是干净的 {}、输出的 analysis 里却仍是非对象」的自相矛盾，
         # 调用方按输出取值会踩到与此处同样的 AttributeError。
         analysis["key_info"] = key_info
+    # v1.10.6 修复（P1）：上面收口了**容器**类型，`key_info` 的**值**却是裸取的 ——
+    # `{"file": 123}` truthy，于是 `fix_missing_file(123)` → `os.path.dirname(123)` 抛
+    # TypeError: expected str, bytes or os.PathLike object, not int → rc=1 + 裸栈，
+    # stdout 0 字节，违反 JSON 契约。
+    # 讽刺的是被它调用的两个安全闸门**都自保了**（safe_create_dir_target 内部 str(parent)、
+    # safe_package_name 有 isinstance 守卫），唯独调用点这一行裸取——防线反而在最外层。
+    #
+    # ⚠️ 只收 `file`，**不收 `missing_module`**：后者本就由 `fix_missing_module` 里的
+    # `safe_package_name` 护栏拒（断言 16o 锁的就是「非字符串须被**明确拒绝**」这一行为：
+    # `rejected: True` + 理由）。此处若抢先归一成 ""，truthy 判据把它短路到 else 分支，
+    # 产出 `action:"none"` —— 护栏的「明确拒绝」被降级成了「静默不动作」，
+    # **反而比修复前更坏**（使用者看不出是自己配错了还是工具不作为）。
+    # 即：闸门能自己兜住的字段，调用点就不要替它做决定。
+    if "file" in key_info and not isinstance(key_info["file"], str):
+        key_info["file"] = ""
+    # 归一后**回写**：与上面同一条纪律——输出里带着 analysis 原样返回，
+    # 下游（人 / Agent）读的是 analysis["key_info"]，只改局部变量会留下
+    # 「修复逻辑用的是干净值、输出的 analysis 里却仍是脏值」的自相矛盾。
+    analysis["key_info"] = key_info
     # 目录类修复的作用范围：默认当前工作目录，需写到别处必须由调用方显式 --root 授权
     root = getattr(args, "root", "") or None
     output = {

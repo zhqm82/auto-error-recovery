@@ -279,9 +279,15 @@ def backup_corrupt(path):
     """
     backup = path + ".corrupt"
     try:
-        if os.path.exists(backup):
-            os.remove(backup)
-        os.rename(path, backup)
+        # os.replace 是**一步原子覆盖**（POSIX rename 语义；Windows 走 MoveFileEx +
+        # MOVEFILE_REPLACE_EXISTING），目标已存在时直接覆盖，不需要先删。
+        #
+        # v1.10.5 修复：旧实现在 rename **之前**先 os.remove(backup)，是「先毁旧证、再存新证」
+        # 的两步式。一旦 rename 失败（主文件正被另一进程独占打开——Windows 上极常见，
+        # 或主文件已变成目录），函数返回 ""，而**上一份损坏证据已被删掉且无法恢复**：
+        # 净损失，且恰好发生在最需要留证的场景里。
+        # os.replace 要么整体成功、要么原文件原封不动，不存在「两头都没有」的中间态。
+        os.replace(path, backup)
         return backup
     except OSError:
         return ""
@@ -316,7 +322,15 @@ def quarantine_corrupt_line(path, raw_line):
     try:
         existing = set()
         if os.path.exists(sidecar):
-            with open(sidecar, "r", encoding="utf-8") as fh:
+            # v1.10.8 修复（BOM 让去重失效 → 坏行无限重复追加）：
+            # 必须用 FILE_TEXT_ENCODING（utf-8-sig，**能剥 BOM**）。裸 "utf-8" 不剥 BOM：
+            # 用户用 Windows 记事本打开过 sidecar 并保存（默认「UTF-8 带 BOM」）→
+            # 首行变成 "\ufeff{...}" → `line in existing` **永远不命中** → 每次 read_records
+            # 都把同一批坏行再追加一份 → sidecar 随**读次数**线性膨胀（query/stats/hotspots
+            # 这些只读命令都走 read_records），且证据条数失真。
+            # 这正是 v1.0.0 那次修复要消灭的东西原样复现——本文件第 17-21 行立
+            # FILE_TEXT_ENCODING 就是为消灭这一类，元守卫亦明文禁止再用裸 "utf-8"。
+            with open(sidecar, "r", encoding=FILE_TEXT_ENCODING) as fh:
                 existing = set(fh.read().splitlines())
         if line in existing:
             return  # 同一坏行已留证：不重复追加，避免 sidecar 随读次数无界增长
@@ -554,8 +568,24 @@ def compute_metrics(records):
 
     # ⑤ 知识库杠杆：命中 KB 的修复 vs 未命中，两者复发率之差（负值 = 命中组更少复发）
     def _split(flag):
-        return [r for r in resolved
-                if bool(r.get("kb_adopted") or r.get("kb_id")) is flag]
+        # v1.10.8 修复（结论反向）：旧写法用**裸真值**读 `kb_adopted`，
+        # 而 errors.jsonl 是可手工编辑的明文——`"kb_adopted": "false"`（JSON 字符串）
+        # 会让 `bool("false")` 求值为 **True**（非空字符串即真），该记录遂被归入
+        # 「命中过知识库的修复」组。于是 kb_leverage.resolved_with_kb 多算、
+        # regression_rate_with_kb 与 delta 整体偏移，improvement-plan 据此得出
+        # **「知识库杠杆为正/为负」的反向结论**——一个会让 Agent 学反方向的建议。
+        # 讽刺之处：本文件的 as_bool 其 docstring **逐字描述了这个场景**
+        # （`"false"` 是 truthy → 回退方向反了、计数错位），同一文件里却没用它；
+        # 而 compute_metrics 里的 severity 走 as_str、fingerprint 走 as_str，
+        # 唯独这两个布尔字段走裸真值。
+        def _hit(r):
+            v = as_bool(r.get("kb_adopted"), None)
+            if v is None:
+                # 未给 kb_adopted 时回退到 kb_id 的存在性；
+                # kb_id 必须是非空字符串才算命中（避免 {"kb_id": {"a":1}} 被当成命中）。
+                v = bool(as_str(r.get("kb_id"), "").strip())
+            return v is flag
+        return [r for r in resolved if _hit(r)]
 
     def _regression_of(subset):
         if not subset:
@@ -624,7 +654,19 @@ _REDACT_RULES = (
     # 上界取「路径/查询/片段」三类分隔符，避免贪婪匹配跨出 URL 的 authority 段。
     ("conn_string", re.compile(r"(\w+://[^:@/\s?#]+:)([^/\s?#]+)(@)"), 2, 0, 0),
     ("bearer", re.compile(r"(?i)(Bearer\s+)(\S+)"), 2, 0, 0),
-    ("auth_header", re.compile(r"(?i)(Authorization:\s*)(\S+)"), 2, 0, 0),
+    # v1.10.6 修复（P1 · 凭据明文落盘）：旧写法 `Authorization:\s*(\S+)` 的 \S+ 只吃
+    # **第一个非空白 token**，于是 `Authorization: Basic YWRtaW46cGFzc3dvcmQ=`
+    # 只把 `Basic` 这个方案名掩掉，**base64 凭据原样保留**并随 errors.jsonl 落盘、
+    # 被 export/report 主动导出——而 base64(user:pass) 是**可逆**的，「掩掉就安全」不成立。
+    # `long_secret` 也接不住：该串只有 20 字符且含 `=`（不在其字符类里）。
+    # 修法：把**方案名也纳入捕获组**再整体掩掉；方案名取「标识符 + 可选空格」的通用形状，
+    # 未列出的方案（如 Token/ApiKey/Negotiate/Digest/NTLM）一并覆盖，
+    # 无方案名时退化为掩掉那一个 token。
+    # ⚠️ 规则顺序契约：`bearer` 必须排在本条之前（现状已满足）——
+    #    否则 `Authorization: Bearer x` 会被本条先整段处理，掩码结果相同但 hits 名单会变，
+    #    进而影响按规则名逐项点亮的既有断言。
+    ("auth_header", re.compile(
+        r"(?i)(Authorization\s*:\s*)((?:[A-Za-z][A-Za-z0-9_\-]*\s+)?\S+)"), 2, 0, 0),
     ("password_arg", re.compile(r"(?i)((?:password|passwd|pwd)\s*[=:]\s*)(\S+)"), 2, 0, 0),
     ("password_flag", re.compile(r"(?i)(--password\s+)(\S+)"), 2, 0, 0),
     ("api_key_sk", re.compile(r"\bsk-[A-Za-z0-9]{16,}"), 0, 4, 0),
@@ -747,8 +789,21 @@ def success_rate(success, fail):
     返回**未取整**的原始比率（各调用点按自己的精度 `round`），
     因为「取整到几位」是展示决定，不是语义的一部分。
     """
-    denom = success + fail
-    return (success / denom) if denom else None
+    # v1.10.8 修复（脏计数崩栈）：本函数是「单一出口」，却**不做任何归一**。
+    # knowledge_base.json 是可手工编辑的：计数被写成字符串 "3" 时
+    #   "3" + 1 → TypeError: unsupported operand type(s) for +: 'str' and 'int'
+    # 直接崩在 stats / report 上；两个都是字符串时更阴险——"3" + "1" = "31"（truthy）
+    # → "3"/"31" → 又抛 TypeError。
+    # 这与本文件 stale_verdict 对 hit_count 的处理是**同一族缺陷**
+    # （那里明写「hit_count 可能是脏值（"many" / None / [1] / {}）并逐类归一」），本函数一步没防。
+    # 归一失败返回 None 而非伪造 0.0 —— 与「零样本返回 None」的既有纪律一致。
+    try:
+        _s = float(success or 0)
+        _f = float(fail or 0)
+    except (TypeError, ValueError):
+        return None
+    denom = _s + _f
+    return (_s / denom) if denom else None
 
 
 def count_lossy_records(records):
@@ -808,8 +863,27 @@ def sanitize_unencodable(text):
         text.encode("utf-8")
         return text, 0
     except UnicodeEncodeError:
-        safe = text.encode("utf-8", errors="replace").decode("utf-8")
-        return safe, safe.count(REPLACEMENT_CHAR)
+        # v1.10.6 修复（P1）：不能依赖 str.encode(errors="replace")——它在**编码方向**
+        # 用的替换字符是 "?"(U+003F)，**不是 U+FFFD**（只有解码方向才是 U+FFFD）。
+        # 实测 "a\ud800b".encode("utf-8", errors="replace") → b'a?b'，解码后
+        # count("\ufffd") 恒为 0，后果是三处同时出错：
+        #   ① 计数恒 0 → 调用方并入 unencodable_note(0) → 「n==0 返回空 dict」
+        #      → **告警永不触发**，而 docstring 承诺「写不了的部分必须点名」；
+        #   ② 孤立代理对被换成语义歧义的 "?"，与原文里本就存在的 "?" 无法区分；
+        #   ③ 本文件第 699-722 行的 U+FFFD 扫描器**检测不到**它（它不是 U+FFFD），
+        #      于是这条「有损痕迹」彻底隐形。
+        # 改为逐字符判定：替换字符显式指定，计数同时精确。
+        _out = []
+        _n = 0
+        for _ch in text:
+            try:
+                _ch.encode("utf-8")
+            except UnicodeEncodeError:
+                _out.append(REPLACEMENT_CHAR)
+                _n += 1
+            else:
+                _out.append(_ch)
+        return "".join(_out), _n
 
 
 def unencodable_note(n):
@@ -1187,6 +1261,25 @@ def now_iso():
     return datetime.now(CST).isoformat(timespec="seconds")
 
 
+def _tmp_name(path):
+    """原子写的临时文件名：**按进程与纳秒唯一，且仍以 `.tmp` 结尾**。
+
+    v1.10.8 修复（并发 · 固定 tmp 名会发布出损坏的目标文件）：
+    旧实现对同一目标恒用 `path + ".tmp"`。`os.replace` 确实保证「读者永远看到完整快照」，
+    但**不保证写者之间互斥**——两个进程若同时 `atomic_write_json("<data>/knowledge_base.json", ...)`
+    且**都没先拿到 `file_lock`**（某条新写路径忘了加 `@locked`，或只用了读侧约定）：
+      A 截断写入 → B 截断写入（同一路径、句柄各自独立偏移）→ 两者内容交错成乱序 JSON
+      → A 的 os.replace 把这份**混合内容发布成正式文件**
+      → B 的 os.replace 因源文件已消失抛 FileNotFoundError（被 except 吞掉重抛，但损坏已落盘）。
+    改唯一名后并发写互不干扰，最终仍由 `os.replace` 收敛到唯一正式文件。
+
+    ⚠️ **必须仍以 `.tmp` 结尾**：reclaim 的 tmp 匹配器是「同目录、不含分隔符、以 .tmp 结尾」
+    （见 RECLAIM_RULES），若新名不以 `.tmp` 收尾，被强杀留下的半成品将**永远不被回收**——
+    修一处漏一处，正是本项目反复吃过的「同一纪律只改了一半」。
+    """
+    return "%s.%d-%d.tmp" % (path, os.getpid(), _time.time_ns())
+
+
 def _cleanup_tmp(tmp):
     """删除可能残留的 .tmp；清理失败不向上抛（清理只是「不留脏文件」，不是主流程）。"""
     try:
@@ -1207,7 +1300,7 @@ def atomic_write_json(path, obj):
     """
     import json
     ensure_dir()
-    tmp = path + ".tmp"
+    tmp = _tmp_name(path)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=2)
@@ -1223,7 +1316,7 @@ def atomic_write_lines(path, lines):
     失败时同样清理 .tmp（理由同 atomic_write_json，见其文档串）。
     """
     ensure_dir()
-    tmp = path + ".tmp"
+    tmp = _tmp_name(path)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             for line in lines:
@@ -1454,6 +1547,36 @@ def nonneg_int(text):
     return v
 
 
+# 天数窗口的上限：100 年。
+# 取「足够表达『要全部记录』」的值，同时远小于 datetime.timedelta 能表达的范围
+# （实测 `timedelta(days=99999999999)` 抛 OverflowError: Python int too large to convert to C int）。
+MAX_WINDOW_DAYS = 36500
+
+
+def days_int(text):
+    """argparse 的 `type=` 校验器：非负整数**且有上限**（时间窗口专用）。
+
+    v1.10.6 新增（P1）。为什么不给 `nonneg_int` 直接加上限：
+    那会把 `--top` / `--timeout` / `--min-hits` 等**语义完全不同**的参数一并限住，
+    属于「一处加守卫、误伤全库」。故另立一个只服务时间窗口的校验器，与 `nonneg_int` 并列。
+
+    缺陷背景：`nonneg_int` 只校验 `v < 0`，**对上限零约束**——于是
+    `self_review.py trend --days 99999999999` 在 `load_errors` 里执行
+    `datetime.now(CST) - timedelta(days=99999999999)` 时抛 OverflowError，
+    5 个命令（report / review / improvement-plan / guardrails / trend）**同时裸栈**：
+    rc≠0、stdout 0 字节，违反「stdout 恒为带 ok 的 JSON」契约。
+    且负数侧与正数侧本该同属「非法取值」，只挡一半是典型的「同一判据只修一半」。
+
+    上限取 100 年而非更小：调用方写 `--days 99999`（27 万年）时，
+    拒绝它是合理的；而 `--days 36500` 仍可用，等价于「不要时间窗口」。
+    """
+    v = nonneg_int(text)
+    if v > MAX_WINDOW_DAYS:
+        raise ValueError("不得大于 %d 天（约 100 年）；省略该参数即用默认值，"
+                         "或用 0 表示零窗口" % MAX_WINDOW_DAYS)
+    return v
+
+
 class JsonArgumentParser(argparse.ArgumentParser):
     """用法错误也守「stdout 恒为带 `ok` 的合法 JSON」契约的参数解析器（v1.9.4）。
 
@@ -1541,6 +1664,26 @@ def safe_package_name(name):
     return True, ""
 
 
+def _strip_nt_prefix(path):
+    """剥掉 Windows NT 扩展长度路径前缀（`\\\\?\\`），使同一路径的两种写法可比。
+
+    v1.10.6 新增。Windows 上 `os.symlink` / `os.readlink` 往返会把目标记成
+    `\\\\?\\C:\\Users\\...`，而 `ntpath` 把该形式与 `C:\\Users\\...` 视作**不同 mount**：
+    `os.path.commonpath` 因此抛 `ValueError: paths are on mount '\\\\?\\C:', start on mount 'C:'`，
+    越界判定随之失效——合法软链被误拒（安全侧，但功能不可用）。
+
+    同时处理 UNC 的 `\\\\?\\UNC\\server\\share` → `\\\\server\\share`。
+
+    非 Windows / 无前缀时**原样返回**，不改变任何既有行为。
+    """
+    if not isinstance(path, str) or not path.startswith("\\\\?\\"):
+        return path
+    _rest = path[4:]
+    if _rest.startswith("UNC\\"):
+        return "\\\\" + _rest[4:]
+    return _rest
+
+
 def _symlink_escape_reason(parent, root):
     """逐段解析 `parent`（相对 base `root`）中的已存在符号链接；
     任一软链指向 root 之外即返回拒绝原因，否则返回 ''（安全）。
@@ -1554,7 +1697,19 @@ def _symlink_escape_reason(parent, root):
     """
     root_real = os.path.realpath(os.path.abspath(root))
     target_abs = os.path.abspath(os.path.join(root_real, parent))
-    rel = os.path.relpath(target_abs, root_real)
+    try:
+        rel = os.path.relpath(target_abs, root_real)
+    except ValueError:
+        # v1.10.6 修复（P1 · 安全闸门自己变成崩溃点）：**跨盘符**时 relpath 抛
+        # "path is on mount 'D:', start on mount 'C:'"（Windows 特有；POSIX 上返回 ../../.. 不抛）。
+        # 这**不是软链问题**，交由调用方 safe_create_dir_target 的 commonpath 分支拒绝
+        # ——那里本来就为该场景备好了 except ValueError 与「无法判定路径归属」文案。
+        # 旧实现让异常一路穿出本函数，于是那条 except **永远执行不到**（异常发生在它的 try 之前），
+        # 直接违反本文件第 1526 行自己立的规矩：「安全闸门本身绝不能成为崩溃点」。
+        # 触发路径真实存在：报错文本里的 FileNotFoundError 常带绝对路径，
+        # 如 base=C:\\proj、parent=D:\\data\\out —— os.path.join 遇绝对路径会**丢弃前缀**，
+        # target_abs 遂变成 D 盘路径，正是这条守卫该处理的形态。
+        return ""
     if rel == os.pardir or rel.startswith(os.pardir + os.sep):
         return ""  # 纯越界（无软链）由 commonpath 处理
     comps = [] if rel == os.curdir else rel.split(os.sep)
@@ -1574,12 +1729,23 @@ def _symlink_escape_reason(parent, root):
             except OSError:
                 return f"无法读取符号链接 {cand}"
             new_base = os.path.abspath(link if os.path.isabs(link) else os.path.join(cur, link))
-            key = os.path.realpath(new_base)
+            # v1.10.6 修复（Windows 特有 · 合法软链被误拒）：
+            # `os.symlink` 在 Windows 上把目标存成 **NT 扩展长度路径** `\\?\C:\...`，
+            # 而 `ntpath` 把 `\\?\C:\...` 与 `C:\...` 视作**不同 mount** → 下一行的
+            # `commonpath([new_base, root_real])` 直接抛 ValueError → 落进 except 分支
+            # 报「路径非法」。实测：root 内、指向 root 内子目录的**合法**软链被判非法
+            # （套件 `allows benign in-root symlink` 一直红，v1.10.4 起未修）。
+            # 方向是**误拒**（安全侧，不会漏放越界链），但它让「--root 内建目录」在
+            # Windows 上对含软链的路径彻底不可用。
+            # 修法：比较前把 NT 前缀归一掉——两者本就是同一个路径的两种写法。
+            _nb_cmp = _strip_nt_prefix(new_base)
+            key = os.path.realpath(_nb_cmp)
             if key in seen:
                 return f"符号链接环 {cand}"
             seen.add(key)
             try:
-                if os.path.commonpath([new_base, root_real]) != root_real:
+                if os.path.normcase(os.path.commonpath([_nb_cmp, root_real])) \
+                        != os.path.normcase(root_real):
                     return f"符号链接 {cand} 指向允许范围之外 {new_base}"
             except ValueError:
                 return f"符号链接 {cand} 路径非法"
@@ -1618,8 +1784,11 @@ def safe_create_dir_target(parent, base=None):
             f"目标目录存在越界符号链接：{esc}；如需在此创建请显式指定 --root"
         )
     # 2) 普通越界（'..' 逃逸 / 绝对路径落在 base 外）：字符串层 commonpath 判定
+    # v1.10.6：与软链判据统一口径——比较前 normcase（Windows 路径大小写不敏感），
+    # 否则一个指向 base 内部的软链（target 记成小写盘符，mklink / symlink 常见）
+    # 会因大小写不同被误判「越出允许范围」。方向仍是「宁可误拒」，但不该误拒。
     try:
-        if os.path.commonpath([target, root]) != root:
+        if os.path.normcase(os.path.commonpath([target, root])) != os.path.normcase(root):
             return False, None, (
                 f"目标目录 {target} 越出允许范围 {root}，"
                 "如需在此创建请显式指定 --root"
@@ -1727,10 +1896,37 @@ class file_lock:
         except OSError:
             # 其余 OS 错误（如杀毒软件瞬时占用）可能是暂时的，保留重试直到超时
             return False
+        # v1.10.8 修复（并发 · 孤儿锁导致全目录阻塞 120 秒）：
+        # 缺陷背景：`os.open(O_CREAT|O_EXCL)` 成功即**已改变文件系统状态**（锁文件已建），
+        # 随后 `os.write` 若抛 OSError（磁盘满 / 卷掉线 / 配额耗尽），异常一路穿出
+        # `_try_create` → `acquire()` → `__enter__` → with 体 → `__exit__` → `release()`。
+        # 而 `release()` 开头 `if not self.held: return` —— `self.held` 从未置 True
+        # （只在成功路径设置），`_LOCK_DEPTH` 也还是 0。
+        # 结果：**锁文件躺在盘上，没有任何进程负责它**。
+        # 后果：后续每次写都在 acquire 的等待循环里空转满 timeout（默认 10s）抛 LockTimeout；
+        # `_break_if_stale` 要等 age > 120s 才能抢。更糟的是此时锁文件**内容为空**，
+        # `_read_lock_pid` 返回 None → pid 加速路径根本不走，只能死等满 120 秒。
+        # 而用户在超时文案里看到的是「另一个进程正在写入」——那个进程早已不存在，
+        # 正是本文件多处努力想消灭的那种体验。
+        # 修法：写失败即**撤销创建**（谁创建谁负责回收），并把真实异常抛出去。
         try:
             os.write(fd, f"{os.getpid()} {_time.time()}\n".encode("utf-8"))
+        except OSError:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.remove(self.path)  # 撤销：绝不能留下无人负责的锁
+            except OSError:
+                pass
+            raise
         finally:
-            os.close(fd)
+            # os.close 本身在极端情况也会抛；此处不得让它掩盖上面 os.write 的真实异常。
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         return True
 
     def _create_denied(self):

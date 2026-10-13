@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-错误记录器（auto-error-recovery 1.10.4 · error_logger 模块）- 记录错误、根因、反思，
+错误记录器（auto-error-recovery 1.10.9 · error_logger 模块）- 记录错误、根因、反思，
 支持主动自检和用户反馈捕获。
 
 注：本文件 docstring 中的版本号曾停留在各功能引入时的小版本（如 v0.6.0），
@@ -372,10 +372,25 @@ def cmd_log(args):
         fingerprint=_fingerprint(args.message, args.type),
         no_redact=getattr(args, "no_redact", False),
     )
+    # v1.10.6：结构化 argv 一并落盘（仅 aer_wrap 会提供，见 aer_wrap._record 的说明）。
+    # 存在的原因是「文本往返有损」：cmd_str 由 shlex.join 生成，其 POSIX 转义
+    # `'"'"'` 无法被 verify 侧的 shlex.split(posix=False) 还原，参数边界会被劈开，
+    # 于是 verify 重跑的是**另一条命令**却因 exit 0 被判「已修复」。argv 是唯一无损载体。
+    # 三重守卫：必须是 list、必须非空、元素必须全是 str（手工编辑的库字段可能是别的形状）。
+    _argv = getattr(args, "command_argv", None)
+    if isinstance(_argv, (list, tuple)) and _argv and all(isinstance(x, str) for x in _argv):
+        record["command_argv"] = list(_argv)
     # 重复错误检测（近 7 天）
     dup, dup_score = _find_duplicate(args.message, days=7, threshold=0.6)
     if dup:
-        record["duplicate_of"] = dup["id"]
+        # v1.10.6 修复（P1 · 直接绕过「记录优先」第一铁律）：errors.jsonl 是
+        # **可手工编辑的明文**，缺 id 的脏记录真实存在（本文件多处为此加了 as_str 归一）。
+        # 相似度命中这种记录时 `dup["id"]` 抛 KeyError，而崩溃发生在 `_write_record`
+        # **之前** —— 实测日志行数不变：**这次错误根本没被记下来**，只在 stdout 留一张
+        # 裸 traceback。落盘是这个函数的第一职责，拿不到关联 id 就当「无可关联的重复记录」。
+        _dup_id = as_str(dup.get("id"), "").strip()
+        if _dup_id:
+            record["duplicate_of"] = _dup_id
         record["duplicate_similarity"] = round(dup_score, 3)
     # 自动归因（--auto-cause 且未显式给 root_cause 时，调 analyzer 预填，减少口径漂移）
     if args.auto_cause and not args.root_cause:
@@ -418,7 +433,7 @@ def cmd_log(args):
         output["auto_cause"] = True
     if dup:
         output["duplicate_warning"] = {
-            "duplicate_of": dup["id"],
+            "duplicate_of": as_str(dup.get("id"), "").strip(),
             "similarity": round(dup_score, 3),
             "warning": "检测到近7天内有相似错误记录，请注意是否重复犯错。",
         }
@@ -820,11 +835,29 @@ def cmd_resolve(args):
 # 注意：以**完整单词**结尾的分支（mkfs/shutdown/reboot/truncate table 等）必须自带尾部 \b，
 # 否则 '\breboot' 会误命中 'echo rebooted'（第一次修复即踩到此坑，由本次复读发现）。
 _DESTRUCTIVE_RE = re.compile(
-    r"(?:\brm\s+-rf|\brm\s+-r\s+/|\bmkfs\b|"
-    r"\bgit\s+push[^\n]*--force|\bgit\s+reset\s+--hard|"
+    # rm 递归删除：**不再枚举 `-rf` / `-r /` 两种写法**。
+    # v1.10.5 修复（P0 护栏绕过）：旧写法只认「rm -rf」和「rm -r /」，于是
+    # `rm -r -f /tmp/build`、`rm -fr /tmp/x`、`rm --recursive --force /` 全部漏判 →
+    # verify --yes 会**真的执行**删除（实测 ALLOWED）。
+    # 改为能力判定：「rm」之后任一选项里带 r（递归），即视为递归删除。
+    #   rm -rf ✅  rm -r -f ✅  rm -fr ✅  rm -f -r ✅  rm -r ✅  rm -Rf ✅  rm --recursive ✅
+    # 刻意**不**要求同时出现 -f：rm -r 在非交互下同样是真实删除。
+    # 取舍：单横线长写法（如 rm -interactive）会被一并拦下——方向是「宁可误拒」，
+    #       误拒可用 --force 放行，漏判则是不可逆删除，故接受这一点噪声。
+    r"(?:\brm\b(?=[^\n]*\s-{1,2}[a-z]*r)|\bmkfs\b|"
+    # git push：补单横线短写法 -f（旧写法只认 --force，`git push -f origin main` 漏判）
+    r"\bgit\s+push[^\n]*?(?:--force\b|-f\b)|"
+    r"\bgit\s+reset\s+--hard|"
+    # git clean -fd / -xfd：同样会删未跟踪文件
+    r"\bgit\s+clean\b[^\n]*?\s-[a-z]*f|"
     r"\bdrop\s+(?:database|table)\b|\btruncate\s+table\b|"
-    r":\(\)\s*\{|\bdd\s+if=|>\s*/dev/sd|"
-    r"\bshutdown\b|\breboot\b)", re.I)
+    r":\(\)\s*\{"
+    # dd：补 of=（真正**写盘**的那一半；旧写法只匹配 if=，等于拦住了读、漏掉了写）
+    r"|\bdd\s+(?:if|of)=|>\s*/dev/sd|"
+    r"\bshutdown\b|\breboot\b|"
+    # Windows / PowerShell 同族（本技能主战场是 Windows，漏掉等于没拦）
+    r"\bRemove-Item\b[^\n]*-(?:Recurse|Force)\b|"
+    r"\bformat\s+[a-z]:)", re.I)
 
 
 # 会**把参数当 shell 脚本再解析一次**的 shell。这类命令的 `-c` 参数是命令串而非数据，
@@ -837,13 +870,36 @@ _DESTRUCTIVE_RE = re.compile(
 # （test/run_all.py T1–T3 / T5 / T6）明确要求 python -c 允许重跑，正是基于这个区分；
 # 而 `sh -c "<危险命令>"` 是真实旁路（v1.9.18 修复），必须单独拦截。
 _SHELL_RE = re.compile(
-    r"(?:^|[\\/\s])(?:ba|z|k|c|da|fi)?sh(?:\.exe)?$|"
-    r"(?:^|[\\/\s])(?:cmd|powershell|pwsh)(?:\.exe)?$",
+    # v1.10.5 修复（P0 护栏绕过）：shell 名单**不再枚举**。
+    # 旧写法 `(?:ba|z|k|c|da|fi)?sh` 只覆盖 sh/bash/zsh/ksh/csh/dash/fish，
+    # 于是 `tcsh -c "rm -rf /x"`（BusyBox/BSD 常见的 tcsh、ash）整体漏判 →
+    # argv 重跑会真的执行（实测 ALLOWED）。
+    # 改为否定式（能力）判定：程序名以 sh 结尾即视为 shell —— tcsh/ash/dash/ksh/…
+    # 全部自动覆盖，新出现的 *sh 也自动覆盖，不需要再回来加名单。
+    # 取舍：像 `wish`（Tcl/Tk）这类以 sh 结尾但不是 shell 的程序会被一并拦下，
+    #       方向仍是「宁可误拒」（--force 可放行）。
+    # 保留原有的路径前缀分支，使本正则对 basename（"sh"）与完整路径（"/bin/sh"、"C:\\Program Files\\Git\\usr\\bin\\bash.exe"）
+    # 都能命中——调用方虽已取 basename，但护栏判据不应依赖调用方守规矩。
+    r"(?:^|[\\/\s])[a-z0-9_+.\-]*sh(?:\.exe)?$|"
+    # 非 *sh 家族的 shell：cmd 是 Windows 批处理；powershell/pwsh 是 PowerShell
+    # （pwsh 也能被上面的 *sh 分支命中，此处显式列出只为可读性）
+    r"(?:^|[\\/\s])(?:cmd|powershell)(?:\.exe)?$",
     re.I)
 
-# shell 的「内联脚本」开关：-c / /c / /k / -Command。
+# shell 的「内联脚本」开关：-c / /c / /k / -Command / PowerShell 的编码命令开关。
 # 仅在 shell 命令上生效；python/node 的 -c 不在此列（那是源码而非命令）。
-_SHELL_INLINE_FLAG_RE = re.compile(r"^(?:-c|-command|/c|/k)$", re.I)
+#
+# v1.10.5 修复（P0 护栏绕过）：旧写法 `^(?:-c|-command|/c|/k)$` 要求**全等**，
+# 于是三个真实旁路全部漏判（实测均 ALLOWED）：
+#   1. `sh -lc "rm -rf /x"` —— 组合短选项（login+c），`-lc` ≠ `-c`
+#      （这正是 v1.9.18 修 `sh -c` 时漏掉的同族形态：修一次漏一类）
+#   2. `powershell -EncodedCommand <base64>` —— 载荷对去引号与元字符两层护栏**完全不透明**
+#   3. `powershell -enc` / `-ec` / `-e` —— 上者的缩写形式
+# 修法：从「全等」改为「前缀/形状」判定。
+# 取舍：`-e[a-z]*` 会连 `sh -e script.sh`（errexit，非内联脚本）一并拦下；
+#       方向是「宁可误拒」，--force 可放行；漏判则是任意脚本被执行，不可接受。
+_SHELL_INLINE_FLAG_RE = re.compile(
+    r"^(?:-[a-z]*c|-command|-e[a-z]*|/c|/k)$", re.I)
 
 # 会**把参数当命令/语句再执行一次**的数据库客户端（v1.9.19 新增）。
 # 与 sh -c 同性质：`mysql -e "drop database prod"` 的引号内是 **SQL 语句**，
@@ -861,6 +917,17 @@ _DB_INLINE_FLAG_RE = re.compile(r"^(?:-e|--execute|-c|--command)$", re.I)
 # 若照此实现会把 `sqlite3 mydb.db`（仅进入交互式会话、无 SQL）也误拒，故实现为 `>= 3`
 # （见下方 _sql_inline_exec_reason 的 `len(positional) < 3`，与本注释保持一致）。
 _SQLITE_RE = re.compile(r"^sqlite3(?:\.exe)?$", re.I)
+
+# 只做「转发」的前缀程序：真正的程序名在它们**之后**。
+# 护栏判据必须穿透这一层，否则 `sudo <危险命令>` 会让整条判据失效
+# ——v1.10.5 实测：sudo sqlite3 db "drop table t" 在剥离前 prog 取到 "sudo" 而漏判。
+# 收窄为「已知的转发器」而非泛化的「第一个非选项参数」：
+# `env FOO=bar cmd` 里 FOO=bar 是环境变量赋值而非程序名，若一并跳过会把 FOO=bar
+# 误当程序名；宁可漏这一种，也不要把「非选项参数」一律丢弃（会误放过 `myprog -flag rm -r`）。
+_WRAPPER_PROGS = frozenset({
+    "sudo", "doas", "env", "command", "nohup", "setsid",
+    "stdbuf", "nice", "ionice", "time", "timeout", "xargs",
+})
 
 
 def _tokens(cmd):
@@ -942,6 +1009,22 @@ def _sql_inline_exec_reason(parts):
     不会造成漏判——可接受。
     """
     positional = [p for p in parts if not p.strip("\"'").startswith("-")]
+    # v1.10.5 修复（P0 护栏绕过）：先剥掉 sudo/env 等**包装前缀**再取真正的程序名。
+    # 旧实现直接取 positional[0]，于是 `sudo sqlite3 db.sqlite "drop table t"`
+    # 的 positional[0] 是 "sudo" 而非 "sqlite3" → 判据直接返回 "" → 放行
+    # → argv 重跑真的执行 DROP TABLE（实测 ALLOWED）。
+    # 注意这与 _shell_reexec_reason:906 的既有做法（「去掉可能的 sudo/env 前缀」）
+    # 是**同一套事实却写了两遍**，shell 路径做了前缀剥离、sqlite3 路径没做 —— 自相矛盾。
+    # 此处按同一口径剥离；两边仍各自实现，但口径已对齐（彻底收敛见后续重构）。
+    _idx = 0
+    while _idx < len(positional):
+        _base = os.path.basename(positional[_idx].strip("\"'")).lower()
+        _base = _base[:-4] if _base.endswith(".exe") else _base
+        if _base in _WRAPPER_PROGS:
+            _idx += 1
+            continue
+        break
+    positional = positional[_idx:]
     if len(positional) < 3:
         return ""  # 只有程序名（或程序名+FILENAME），无内联 SQL
     prog = os.path.basename(positional[0].strip("\"'")).lower()
@@ -1092,12 +1175,28 @@ def cmd_verify(args):
                           "note": "未指定 --yes，仅预览。确认要重跑该命令以验证修复请加 --yes"},
                          ensure_ascii=False))
         return
-    parts = _shlex_split(cmd)
+    # v1.10.6：argv 优先，文本往返只作**兜底**。
+    # 旧实现只用 `_shlex_split(cmd)` 还原 argv，而 cmd_str 由 aer_wrap 的 shlex.join 生成
+    # （POSIX 转义 `'"'"'`），posix=False 的 split 不认识该转义 → 参数边界被劈开。
+    # 实测 `-- echo "it's"` 还原成 ['echo', 'it', "'", 's']，verify 执行了另一条命令，
+    # exit 0 后又自动 resolve —— **由往返损失造出的假成功**。
+    # 有结构化 argv 时直接用它（无损）；老记录没有该字段时回退文本解析（保持向后兼容）。
+    parts = None
+    argv_src = None
+    _argv = rec.get("command_argv")
+    if isinstance(_argv, (list, tuple)) and _argv and all(isinstance(x, str) for x in _argv):
+        parts = list(_argv)
+        argv_src = "command_argv"
+    if not parts:
+        parts = _shlex_split(cmd)
+        argv_src = "command_text"
     if not parts:
         print(json.dumps({"ok": False, "error": "无法用 shlex 还原命令为参数列表，请手动重跑",
                           "cmd": cmd}, ensure_ascii=False))
         return
-    print("[verify] 重跑捕获命令: %s" % cmd, file=sys.stderr)
+    # argv_source 随诊断行一并打出：出现「重跑结果与预期不符」时，
+    # 第一眼就能分辨是走了无损的 command_argv 还是文本往返兜底。
+    print("[verify] 重跑捕获命令: %s（argv 来源：%s）" % (cmd, argv_src), file=sys.stderr)
     # 忠实还原：在捕获命令时的工作目录下重跑，否则相对路径命令（./script.py、make 等）
     # 会在错误目录执行，给出误导性的「仍未修复 / 已修复」结论。
     # v1.9.9：`cwd` 是手工可编辑字段，必须经 as_str 归一。
@@ -1146,8 +1245,36 @@ def cmd_verify(args):
             res = json.loads(rr.stdout or "{}")
         except Exception:
             res = {}
+        # v1.10.6 修复（P1 · 顶层 ok 与内层 resolved 自相矛盾 + stderr 被吞）：
+        # 旧实现无论 resolve 成败，顶层一律打 "ok": true，且 rr.stderr 被 capture_output
+        # 吞掉后**从不输出**。后果：resolve 因锁超时/参数错误崩溃时，调用方按 ok 判定
+        # 认为「修复已确认并落库」，而记录其实仍是 open —— 一个**假的成功结论**。
+        # 两种失败（业务失败 ok:false / 裸异常 rc≠0）的可观测性必须一致：
+        # 都把 ok 置 False、都把 stderr 原样转发到本命令的 stderr。
+        _resolved_ok = res.get("ok") is True
+        _fail = []
+        if rr.returncode != 0:
+            _fail.append("resolve 子进程退出码 %d（非 0）" % rr.returncode)
+        if not _resolved_ok:
+            _fail.append("resolve 未确认落库（ok=%r）" % (res.get("ok"),))
+        if _fail:
+            if rr.stderr:
+                sys.stderr.write(rr.stderr)
+            print(json.dumps({
+                "ok": False,
+                # verified 仍为 True：命令**确实** exit 0 了，这是两个正交的事实，
+                # 复用同一个 ok 会让「重跑成功但未落库」被读成「已修复已入库」。
+                "verified": True,
+                "exit_code": 0,
+                "resolved": False,
+                "error": "重跑已 exit 0，但自动 resolve 失败：%s；记录可能仍是 open，"
+                         "请用 resolve 手动确认。" % "；".join(_fail),
+                "resolve_stderr": (rr.stderr or "")[-2000:],
+                "resolution": res,
+            }, ensure_ascii=False, indent=2))
+            return
         print(json.dumps({"ok": True, "verified": True, "exit_code": 0,
-                          "resolved": res.get("ok"), "resolution": res},
+                          "resolved": True, "resolution": res},
                          ensure_ascii=False, indent=2))
     else:
         print(json.dumps({"ok": True, "verified": False, "exit_code": r.returncode,
@@ -1395,7 +1522,19 @@ def cmd_reclaim(args):
     ⚠️ **`.aer.lock` 绝不列入**（活锁：删它会破坏互斥 → 并发写静默丢记录 →
     直接违反第一铁律）。命名范围闸把它排除在外，由断言 56e 逐项点亮。
     """
-    wanted = list(args.category or [])
+    # v1.10.9 修复（重复给 --category 时**前值被静默丢弃**）：
+    # 旧用 `nargs="+"`（store 动作），argparse 对同一 dest 重复给 flag 是**后值覆盖前值**：
+    #   reclaim --category quarantine --category tmp --dry-run
+    #   → 实测 categories == ['tmp']，quarantine 整类被静默丢掉。
+    # 方向上是安全的（删得比用户想的少），但**账面与用户意图不符且零告警**——
+    # 用户会以为两类都清过了。而本命令的文档串与 help 都写着「可写多个」。
+    # 改 `append` 后每次给 flag 各得一个列表（因 nargs="+" 是「列表的列表」），此处摊平并**保序去重**。
+    _cats = []
+    for _grp in (args.category or []):
+        for _c in (_grp if isinstance(_grp, list) else [_grp]):
+            if _c not in _cats:
+                _cats.append(_c)
+    wanted = list(_cats)
     # `--yes` 但不说删哪些：**故意拒绝** —— 默认值不该决定一次不可逆操作的删除范围。
     if args.yes and not wanted:
         print(json.dumps({
@@ -1572,9 +1711,10 @@ def main():
     # `nargs="+"` 而非 `action="append"`：允许 `--category quarantine tmp --yes`
     # 这种自然的写法（`append` 只吃一个值，多写一个会被 argparse 判成「无法识别的参数」）。
     # `choices=` 仍然逐值校验 —— 非法类别由 argparse 在解析期挡住（rc=2 + usage_error）。
-    p_rc.add_argument("--category", nargs="+", choices=RECLAIM_CATEGORIES,
-                      help="要回收的类别（可写多个）。省略则**只盘点**：%s"
-                           % "|".join(RECLAIM_CATEGORIES))
+    p_rc.add_argument("--category", nargs="+", action="append",
+                      choices=RECLAIM_CATEGORIES,
+                      help="要回收的类别（可写多个值，也可重复给该 flag）。"
+                           "省略则**只盘点**：%s" % "|".join(RECLAIM_CATEGORIES))
     p_rc.add_argument("--dry-run", action="store_true", help="预览模式（一律不落盘）")
     p_rc.add_argument("--yes", action="store_true",
                       help="确认回收（不可逆；必须与至少一个 --category 同时给出）")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-自我审查与回顾引擎（auto-error-recovery 1.10.4 · self_review 模块）- 交付前自检、定期回顾、
+自我审查与回顾引擎（auto-error-recovery 1.10.9 · self_review 模块）- 交付前自检、定期回顾、
 知识过时检测。
 
 注：本文件 docstring 曾以 v0.3.0 标注，那是该模块最近一次功能变更的小版本；
@@ -43,6 +43,8 @@ from common import (
     sanitize_unencodable,   # 写出消毒（v1.8.1）：孤立代理对无法编码
     unencodable_note,
     nonneg_int,        # argparse type= 校验器：非负整数（v1.9.3）
+    days_int,          # 时间窗口专用：非负**且有上限**（v1.10.6）——防 timedelta 溢出裸栈
+    MAX_WINDOW_DAYS,   # 窗口上限常量（v1.10.6）
     read_failure_note, # 「记录读不了」的机器可读告警（v1.9.5）
     FILE_TEXT_ENCODING,  # 读数据文件的统一编码（v1.10.1 · A-2：剥 BOM）
     success_rate,      # 成功率单一出口（v1.9.8）
@@ -57,8 +59,16 @@ from common import (
 # 自定义 --output 路径、或其它命名/后缀的文件一律不在清理范围内。
 # v1.4.0：扩展后缀以覆盖 `--format json|html` 的产物——否则那两种格式的报告
 # 永远不会被轮转清理（命名不在白名单内），长期会无界堆积。
+# v1.10.8 修复（`--keep` 账实不符 + 目录无界增长）：`guardrails` 同样是本工具
+# 产出的报告（见 cmd_guardrails 的 out_path），但旧正则只列 weekly|monthly，
+# 于是 `guardrails-*.md` **永不参与轮转**：预置 3 份 guardrails 后跑 `report --keep 2`，
+# 载荷报 kept=2 removed=4，而 `ls reports/` 实有 5 项——账面比实际少，且目录无界增长。
+# 这同时踩中两条既有纪律：① 上一段注释说明「扩展后缀就是为了长期不无界堆积」，
+# guardrails 恰恰漏在这个扩展之外；② v1.9.8 刚修过「账面比实际少」，
+# 这里是**同一缺陷的新入口**。
 import re as _re
-REPORT_FILE_RE = _re.compile(r"^\d{4}-\d{2}-\d{2}-(weekly|monthly)\.(md|json|html)$")
+REPORT_FILE_RE = _re.compile(
+    r"^\d{4}-\d{2}-\d{2}-(weekly|monthly|guardrails)\.(md|json|html)$")
 
 
 def rotate_reports(keep, dry_run=False):
@@ -209,7 +219,17 @@ def load_errors(since_days=None):
     # 语义：`None` = 不设窗口（调用方明确要全量）；`0` = 零天窗口（诚实返回空集）。
     if since_days is None:
         return records
-    cutoff_dt = datetime.now(CST) - timedelta(days=since_days)
+    # v1.10.6 兜底：argparse 侧已用 days_int 挡住超大值（rc=2 + JSON 用法错误），
+    # 但本函数也**可被程序化调用**（会话内嵌用法、未来的 API），那时不经过 argparse。
+    # 没有这道闸，`timedelta(days=<超大>)` 抛 OverflowError 会**击穿读路径**，
+    # 让 report / review / improvement-plan / guardrails / trend 五个命令同时裸栈。
+    # 判据放在**出口自身**而非依赖调用方守规矩，与本项目既有纪律一致。
+    try:
+        _days = int(since_days)
+    except (TypeError, ValueError):
+        return records
+    _days = max(0, min(_days, MAX_WINDOW_DAYS))
+    cutoff_dt = datetime.now(CST) - timedelta(days=_days)
     kept = []
     for rec in records:
         # 时间窗口比较必须经 datetime_fromiso，不能裸比字符串：
@@ -361,6 +381,18 @@ def _load_kb_entries():
                 e[_k] = int(e.get(_k, 0))
             except (TypeError, ValueError):
                 e[_k] = 0
+        # v1.10.9 修复（降级路径与主路径口径分叉）：本分支此前只补 id/pattern/fix 与
+        # 三个计数器，**不补 status / error_type**。而 knowledge_base._normalize_entries
+        # 会把非法 status 归一成 "active"。于是同一份脏库：
+        #   走主路径 → status="active"；走降级路径 → status 原样（如 "weird"）
+        # 而 _blind_spots_data 用 `e.get("status") != "stale"` 判定盲区，
+        # 两条路径给出**不同的盲区集合**——而降级路径正是「knowledge_base 导入失败时」
+        # 才走的，恰是最需要口径一致的时候。
+        # 口径必须与主路径**逐字段一致**：降级不是「少做点」，是「换个入口做同一件事」。
+        if e.get("status") not in ("active", "stale"):
+            e["status"] = "active"
+        if not isinstance(e.get("error_type"), str):
+            e["error_type"] = str(e.get("error_type") or "")
         safe.append(e)
     return safe
 
@@ -407,7 +439,15 @@ def cmd_improvement_plan(args):
     days = args.days  # 显式 0 = 零天窗口（v1.9.3）
     records = load_errors(since_days=days)
     if not records:
-        print(json.dumps({"ok": True, "plan": [], "message": "近30天无错误记录，继续保持。"}, ensure_ascii=False, indent=2))
+        # v1.10.8 修复（文案与实际窗口矛盾）：硬编码「近30天」，而调用方可能传
+        # `--days 7`（实测输出「近30天无错误记录」，同批 period_days 却缺席、
+        # CLI 实际用的是 7 天窗口）。文案说谎比文案缺失更糟——使用者会照着
+        # 「我最近 30 天没问题」去判断趋势，而事实是 7 天。
+        # 同文件 cmd_review 的同类分支用的就是 f-string 插值（见其 `近 {days} 天`），
+        # 此处属**同一语义两处实现**，按既有纪律对齐。
+        print(json.dumps({"ok": True, "plan": [], "days": days,
+                          "message": "近 %d 天无错误记录，继续保持。" % days},
+                         ensure_ascii=False, indent=2))
         return
     by_root_cause = {}
     for r in records:
@@ -681,7 +721,7 @@ def _accept_guardrail(accept_fp, reverse_lock, drafts, records):
     # 注意本文件其余处**都**用了 `_as_str`（`_guardrail_drafts` / `_report_data` /
     # `compute_metrics`）—— **这一处是漏网的唯一一处**，
     # 正是「同一缺陷类只修了一部分」的又一实例。
-    samples = [r.get("message", "") for r in records
+    samples = [_as_str(r.get("message"), "") for r in records
                if _as_str(r.get("fingerprint"), "").strip() == accept_fp]
     ok, why = _validate_guardrail(draft["regex_draft"], samples, reverse_lock)
     if not ok:
@@ -900,6 +940,21 @@ def _report_data(records, days, kind, now):
     # 「按发生顺序」这一陈述在报告里是错的。
     timeline.sort(key=lambda x: ts_sort_key(x.get("ts", "")))
 
+    # v1.10.8 修复（三格式口径不一致 · 严重度凭空消失）：
+    # 旧写法 `[(s, by_severity.get(s,0)) for s in SEVERITY_ORDER if by_severity.get(s,0)]`
+    # 只遍历 SEVERITY_ORDER，**枚举之外**的严重度被整体丢弃。而 by_severity 是按记录
+    # 实际取值统计的：若记录含 `severity:"blocker"` ×7 与 `"info"` ×1，json 载荷里
+    # by_severity 四项齐全，而 md 与 html 用 severity_sorted 渲染 →
+    # **blocker/info 共 8 条在两种人读格式里彻底消失**。三种格式对同一份数据给出
+    # 不同答案，正是本文件反复写明要消灭的缺陷类。
+    # 修法：已枚举的按 SEVERITY_ORDER 在前（保住严重度优先的阅读顺序），
+    # **其余按计数降序追加**，保证 by_severity 每一项至少出现一次。
+    _sev_sorted = [(s, by_severity.get(s, 0)) for s in SEVERITY_ORDER
+                  if by_severity.get(s, 0)]
+    _sev_rest = sorted(((s, n) for s, n in by_severity.items()
+                        if n and s not in SEVERITY_ORDER),
+                       key=lambda x: (-x[1], x[0]))
+
     return {
         "days": days,
         "kind": kind,
@@ -915,8 +970,8 @@ def _report_data(records, days, kind, now):
         "low_quality": low_quality,
         "timeline": timeline,
         "top_causes": sorted(by_root_cause.items(), key=lambda x: x[1], reverse=True),
-        "severity_sorted": [(s, by_severity.get(s, 0)) for s in SEVERITY_ORDER
-                            if by_severity.get(s, 0)],
+        # 严重度展示顺序：已枚举在前（见上方 _sev_sorted 的来由）
+        "severity_sorted": _sev_sorted + _sev_rest,
         "kb": _kb_summary(),
         # 效果度量（v1.5.0）：与 `error_logger metrics` **共用 common.compute_metrics**。
         # 报告此前只有计数类信息，无法回答「复发率是否下降」——现把度量并入，
@@ -1498,16 +1553,16 @@ def main():
     p_cl.add_argument("--output", default="text", choices=["json", "text"])
 
     p_rv = sub.add_parser("review", help="定期回顾分析")
-    p_rv.add_argument("--days", type=nonneg_int, default=7)
+    p_rv.add_argument("--days", type=days_int, default=7)
     p_rv.add_argument("--output", default="text", choices=["json", "text"])
 
     sub.add_parser("stale-check", help="检测可能过时的知识")
 
     p_ip = sub.add_parser("improvement-plan", help="生成改进计划")
-    p_ip.add_argument("--days", type=nonneg_int, default=30)
+    p_ip.add_argument("--days", type=days_int, default=30)
 
     p_rep = sub.add_parser("report", help="生成可交付的回顾报告并落盘")
-    p_rep.add_argument("--days", type=nonneg_int, default=7)
+    p_rep.add_argument("--days", type=days_int, default=7)
     p_rep.add_argument("--kind", default="weekly", choices=["weekly", "monthly"])
     p_rep.add_argument("--format", default="md", choices=["md", "json", "html"],
                        help="输出格式：md（人读/归档，默认）/ json（机器可读）/ html（单文件可视化）")
@@ -1520,7 +1575,7 @@ def main():
     p_rep.add_argument("--dry-run", action="store_true", help="预览模式（配合 --keep 使用，不实际删除）")
 
     p_tr = sub.add_parser("trend", help="复发趋势：每日错误数 + 近期vs前期根因对比")
-    p_tr.add_argument("--days", type=nonneg_int, default=30)
+    p_tr.add_argument("--days", type=days_int, default=30)
 
     p_bs = sub.add_parser("blind-spots", help="盲区检测：无知识库覆盖的错误类别/类型")
 
@@ -1533,7 +1588,7 @@ def main():
 
     p_gd = sub.add_parser("guardrails",
                           help="复发驱动的预防规则草稿（只产出草案，绝不自动写入判据）")
-    p_gd.add_argument("--days", type=nonneg_int, default=30)
+    p_gd.add_argument("--days", type=days_int, default=30)
     p_gd.add_argument("--min-repeat", type=nonneg_int, default=3,
                       help="同一指纹出现 ≥ N 次才生成草稿（默认 3）")
     p_gd.add_argument("--dry-run", action="store_true", help="只打印结果，不落盘")

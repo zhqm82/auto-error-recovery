@@ -60,12 +60,19 @@ def _run(cmd_parts, timeout):
         return 1, "", "包装器内部错误: %s" % e
 
 
-def _record(args, cmd_str, error_msg, exit_code):
+def _record(args, cmd_str, error_msg, exit_code, cmd_parts=None):
     """把失败记录进错误库；返回 cmd_log 的输出 dict。
 
     复用 cmd_log 而非自建记录，是为了让包装器捕获的错误同样享有完整闭环：
     重复犯错告警、自动归因、以及命中知识库时写入 suggested_kb_ids
     （后者决定 resolve 时能否自动回填修复成功率）。
+
+    v1.10.6：`cmd_parts` 是**结构化 argv**，一并落进 `command_argv` 字段。
+    原因：`cmd_str` 由 shlex.join 生成，它对含单引号的参数采用 POSIX 转义 `'"'"'`，
+    而 verify 侧用 `shlex.split(posix=False)` 解析——**两端约定不一致，往返有损**。
+    实测 `-- echo "it's"` 记录的命令还原后变成 ['echo', 'it', "'", 's']（3 个参数而非 2 个），
+    verify 于是执行了**另一条命令**，exit 0 后又自动 resolve 成「已修复」——
+    一个由往返损失造出来的**假成功**。存 argv 是唯一无损的做法。
     """
     ns = argparse.Namespace(
         type=args.type,
@@ -80,6 +87,7 @@ def _record(args, cmd_str, error_msg, exit_code):
         project=args.project or "",
         cwd=os.getcwd(),
         auto_cause=args.auto_cause,
+        command_argv=list(cmd_parts) if cmd_parts else None,
     )
     # cmd_log 会把 JSON 打到 stdout；包装器必须把原始 stdout 原样留给用户，
     # 故这里临时把它的输出接走（解析后只把摘要写 stderr）。
@@ -139,7 +147,7 @@ def main():
         error_msg = (err or out or "命令退出码 %d" % code).strip()
         if len(error_msg) > MAX_MSG_LEN:
             error_msg = error_msg[:MAX_MSG_LEN] + "...(truncated)"
-        info = _record(args, cmd_str, error_msg, code)
+        info = _record(args, cmd_str, error_msg, code, cmd_parts)
         if info.get("ok") and info.get("id"):
             print("\n[aer_wrap] 错误已自动记录 id=%s root_cause=%s severity=%s"
                   % (info.get("id"), info.get("root_cause"), info.get("severity")),

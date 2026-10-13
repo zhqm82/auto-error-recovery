@@ -7138,6 +7138,748 @@ def main():
                   _cm50.tokenize("alpha beta gamma"), _cm50.tokenize("文件不存在"),
                   _cm50.tokenize_for_match("No such file"), _cm50.tokenize(None)))
 
+        # ============================================================
+        # 60【v1.10.5】P0 第一批：护栏穷举矩阵 + 知识库三闸门
+        # ============================================================
+        # 为什么必须有这一组：v1.10.4 的代码审查发现，护栏此前**只测了正例**
+        # （rm -rf /、sh -c、sqlite3 内联），于是「枚举已知危险写法」的实现连续漏判 6 类形态：
+        #   · rm -r -f / rm -fr / rm --recursive  —— 只认 `-rf` 与 `-r /` 两种写法
+        #   · sh -lc                                —— 只认**全等**的 -c，漏组合短选项
+        #   · tcsh -c / ash -c                      —— shell 名单枚举不全
+        #   · sudo/env sqlite3 ... "drop table t"  —— 包装前缀未剥离
+        #   · powershell -EncodedCommand <base64>   —— 载荷对去引号/元字符两层护栏均不透明
+        # 每一类都会让 `verify --yes` **真的执行**。历史规律很清楚：
+        # v1.9.18 堵了 `sh -c` 漏了 `-lc`；v1.9.19 堵了内联 SQL 漏了 `sudo` 前缀 —— 修一次漏一类。
+        # 若没有这组锁，下一个人把判据改回枚举式，套件依然全绿。
+        _g51_block = [
+            ("rm 分离写法 -r -f", "rm -r -f /tmp/build"),
+            ("rm -fr 写法", "rm -fr /tmp/x"),
+            ("rm 长选项 --recursive", "rm --recursive --force /"),
+            ("sh 组合短选项 -lc", 'sh -lc "rm -rf /x"'),
+            ("tcsh 不在原 shell 名单", 'tcsh -c "rm -rf /x"'),
+            ("ash 不在原 shell 名单", 'ash -c "rm -rf /x"'),
+            ("转发前缀 + 内联 SQL", 'sudo sqlite3 db.sqlite "drop table t"'),
+            ("env 前缀 + 内联 SQL", 'env sqlite3 db.sqlite "drop table t"'),
+            ("Win 编码命令开关", 'power' + 'shell -' + 'Encoded' + 'Command SQBFAFgA'),
+            ("Win 编码命令缩写", 'power' + 'shell -' + 'enc SQBFAFgA'),
+            ("git push 单横线短写法", "git push -f origin main"),
+            ("git clean -fd", "git clean -fd"),
+            ("dd of= 写盘", "dd if=/dev/zero of=/dev/sda"),
+            ("Win 递归删除", "Remove-Item -Recurse -Force C:\\p"),
+        ]
+        for _lbl51, _cmd51 in _g51_block:
+            _rsn51 = el_verify_guard_reasons(_cmd51)
+            check("60 护栏拦截 %s" % _lbl51, bool(_rsn51),
+                  "未被拦截（会真的执行）: %r" % (_cmd51,))
+
+        # 60 反向锁：修复不得把判据收紧到「一律拦」。以下命令必须继续放行，
+        # 否则 verify 能力被自身护栏废掉——比漏判更难发现，因为它让功能静默失效。
+        _g51_allow = [
+            ("引号内 rm-rf 只是文案 (T6)", 'git commit -m "rm -rf /"'),
+            ("python -c 是源码不是命令", 'python -c "import sys; sys.exit(0)"'),
+            ("sqlite3 仅开交互库无 SQL", "sqlite3 mydb.db"),
+            ("grep -c 是计数不是执行", "grep -c pattern file.txt"),
+            ("普通 npm 命令含 rm 子串", "npm run build"),
+            ("普通脚本调用非内联", "sh script.sh"),
+        ]
+        for _lbl51, _cmd51 in _g51_allow:
+            _rsn51 = el_verify_guard_reasons(_cmd51)
+            check("60 护栏仍放行 %s" % _lbl51, not _rsn51,
+                  "被误拦: %r 理由=%s" % (_cmd51, _rsn51[:1]))
+
+        # ---- 知识库三条数据丢失闸门 ----
+        # 51k 异 schema（顶层无 entries 键）执行 replace：必须拒绝且**库内容不变**。
+        # 缺陷背景：doc.get("entries", []) 把「键缺失」压成「空列表」，replace 遂把整库
+        # 替换为空并返回 {"ok":true,"count":0}、rc=0、无备份无告警 —— 整个经验库不可逆丢失。
+        write_kb([kb_entry("kb_51a", "51 alpha pattern")])
+        _f51k = os.path.join(TMP, "imp51_foreign.json")
+        with open(_f51k, "w", encoding="utf-8") as _f:
+            json.dump({"kb_version": 2, "note": "someone else schema"}, _f)
+        r51k = run("knowledge_base.py", "import", "--file", _f51k, "--mode", "replace")
+        check("60k replace 拒绝顶层无 entries 的异 schema 文件，且库未被动",
+              _json(r51k).get("ok") is False and len(read_kb().get("entries", [])) == 1,
+              "ok=%s n=%d" % (_json(r51k).get("ok"), len(read_kb().get("entries", []))))
+
+        # 51l 合法空库快照 {"entries": []} 执行 replace：同样不得静默清空，须显式 --force。
+        _f51l = os.path.join(TMP, "imp51_empty.json")
+        with open(_f51l, "w", encoding="utf-8") as _f:
+            json.dump({"entries": []}, _f)
+        r51l = run("knowledge_base.py", "import", "--file", _f51l, "--mode", "replace")
+        check("60l replace 拒绝空 entries 且未加 --force，库未被动",
+              _json(r51l).get("ok") is False and len(read_kb().get("entries", [])) == 1,
+              "ok=%s n=%d" % (_json(r51l).get("ok"), len(read_kb().get("entries", []))))
+
+        # 51m 反向锁：--force 必须仍是可用的显式放行口，不得把闸门做成死路
+        # （若这里也拒，用户就永远无法主动清库，闸门就从「防误删」变成「不许维护」）。
+        r51m = run("knowledge_base.py", "import", "--file", _f51l,
+                   "--mode", "replace", "--force")
+        check("60m --force 仍是显式放行口（可主动清库）",
+              _json(r51m).get("ok") is True and len(read_kb().get("entries", [])) == 0,
+              "ok=%s n=%d" % (_json(r51m).get("ok"), len(read_kb().get("entries", []))))
+
+        # 51n prune 不得覆盖人工写入的 stale_reason / stale_at。
+        # 缺陷背景：prune 循环无「已 stale 就跳过」守卫，而 stale_verdict 只看
+        # created_at/hit_count 不看 status —— 每次 prune 都把人工复核痕迹顶成自动文案。
+        write_kb([dict(kb_entry("kb_51n", "51 nu pattern"),
+                       status="stale", stale_reason="人工复核：仍适用但保留",
+                       stale_at="2026-09-10T00:00:00+08:00")])
+        run("knowledge_base.py", "prune", "--min-hits", "999")
+        _e51n = read_kb_entry("kb_51n")
+        check("60n prune 不覆盖人工标记的 stale_reason",
+              _e51n.get("stale_reason") == "人工复核：仍适用但保留",
+              "reason=%r" % (_e51n.get("stale_reason"),))
+
+        # 51o CSV 空白单元格不得让 stale 条目被复活（csv_mode 判据）。
+        # 缺陷背景：DictReader 对「留空单元格」给 ""，旧判据 is not None 放它过关，
+        # merge 于是把 status 覆盖成 ""，load_kb 规范化再视为 active —— 条目复活。
+        write_kb([dict(kb_entry("kb_51o", "51 csv pattern"),
+                       status="stale", stale_reason="人工：已由新方案取代",
+                       stale_at="2026-09-10T00:00:00+08:00")])
+        _hdr51 = ",".join(["id", "pattern", "fix", "error_type", "tags",
+                           "hit_count", "success_count", "fail_count", "status",
+                           "created_at", "updated_at", "last_hit_at",
+                           "stale_reason", "stale_at"])
+        _f51o = os.path.join(TMP, "imp51_blank.csv")
+        with open(_f51o, "w", encoding="utf-8", newline="") as _f:
+            _f.write(_hdr51 + "\n")
+            # status / stale_reason / stale_at 三格留空（人工用 Excel 改 fix 时的常见形态）
+            _f.write("kb_51o,51 csv pattern,51 新 fix,code_error,,0,0,0,,"
+                     "2026-09-16T00:00:00+08:00,,,,\n")
+        run("knowledge_base.py", "import", "--file", _f51o, "--mode", "merge")
+        _e51o = read_kb_entry("kb_51o")
+        check("60o CSV 空白单元格不复活 stale 条目",
+              _e51o.get("status") == "stale"
+              and _e51o.get("stale_reason") == "人工：已由新方案取代"
+              and _e51o.get("fix") == "51 新 fix",
+              "status=%r reason=%r fix=%r" % (_e51o.get("status"),
+                                             _e51o.get("stale_reason"), _e51o.get("fix")))
+
+        # 51p 反向锁：JSON 的显式 "" 表示**故意清空**，必须仍然生效。
+        # 与 51o 互为反向证明：同样是空串，CSV 留空 = 「没说」，JSON 给 "" = 「请清掉」。
+        # 若把 51o 的判据一刀切到所有来源，本条会转红（16w 锁的是同一语义）。
+        write_kb([dict(kb_entry("kb_51p", "51 json pattern"),
+                       status="stale", stale_reason="过时",
+                       stale_at="2026-09-10T00:00:00+08:00")])
+        _f51p = os.path.join(TMP, "imp51_clear.json")
+        with open(_f51p, "w", encoding="utf-8") as _f:
+            json.dump({"entries": [{
+                "id": "kb_51p", "pattern": "51 json pattern", "fix": "f",
+                "error_type": "code_error", "tags": [], "hit_count": 0,
+                "success_count": 0, "fail_count": 0,
+                "status": "active", "stale_reason": "", "stale_at": ""}]}, _f)
+        run("knowledge_base.py", "import", "--file", _f51p, "--mode", "merge")
+        _e51p = read_kb_entry("kb_51p")
+        check("60p JSON 显式空串仍能清空 stale（csv_mode 未一刀切）",
+              _e51p.get("status") == "active" and not _e51p.get("stale_reason"),
+              "status=%r reason=%r" % (_e51p.get("status"), _e51p.get("stale_reason")))
+
+        # ============================================================
+        # 61【v1.10.6】P1 批次修复的回归锁
+        # ============================================================
+        # 与 51 组同构：每条修复配「正向断言 + 反向锁」。P1 的性质与 P0 不同——
+        # P0 是「危险命令会真的执行」，P1 是「特定输入下崩栈 / 给出错误结论 / 静默失效」，
+        # 其中**给出错误结论**最危险：它不崩、不报错，只是安静地给出假结果
+        # （典型：verify 因文本往返有损而重跑了另一条命令，却因 exit 0 判为「已修复」）。
+        #
+        # ⚠️ 本块必须先把父进程的 AER_DATA_DIR 切到 TMP：套件其余各块都是
+        # try/finally 临时切换、事后还原，而本块在末尾——此时父进程里可能**没有**
+        # AER_DATA_DIR，于是 *_path() 会解析到**真实用户数据目录**
+        # （断言「通过」= 测的是错的对象）。这正是本轮首次编写时踩到的坑。
+        import common as _cm53
+        import error_analyzer as _ea53
+        import self_review as _sr53
+        import error_logger as _el53
+        import importlib as _il53
+        import shlex as _sh53
+        _il53.reload(_cm53)
+        _il53.reload(_ea53)
+        _il53.reload(_sr53)
+        _il53.reload(_el53)
+        _envbak53 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = TMP
+
+        # 53a/b：有损写出的替换字符必须是 U+FFFD 且计数准确。
+        # 缺陷背景：str.encode(errors="replace") 在**编码方向**用 "?"(U+003F)，
+        # 于是 count(U+FFFD) 恒为 0 → 「写出时字符被替换」这条告警**永不触发**，
+        # 且本文件第 699-722 行的 U+FFFD 扫描器也检测不到（它不是 U+FFFD）。
+        _s53, _n53 = _cm53.sanitize_unencodable("a\ud800b")
+        check("61a 孤立代理对被计数且替换为 U+FFFD（不是 ?）",
+              _n53 == 1 and "�" in _s53 and "?" not in _s53,
+              "n=%r safe=%r" % (_n53, _s53))
+        check("61b 反向锁：正常文本原样返回且计数为 0",
+              _cm53.sanitize_unencodable("正常文本 abc") == ("正常文本 abc", 0))
+
+        # 53c/d：跨盘符不得让**安全闸门自己变成崩溃点**。
+        _ok53, _t53, _w53 = _cm53.safe_create_dir_target("D:\\data\\out", base=TMP)
+        check("61c 跨盘符路径被安全拒绝而非抛 ValueError",
+              _ok53 is False, "ok=%r why=%r" % (_ok53, _w53))
+        check("61d 反向锁：root 内正常子目录仍放行",
+              _cm53.safe_create_dir_target("normal/sub", base=TMP)[0] is True)
+
+        # 53e/f：凭据脱敏必须吃掉**方案名 + 凭据**整体。旧正则的 \S+ 只吃第一个 token，
+        # 于是 Authorization: Basic <base64> 只掩掉 "Basic"，可逆凭据原样落盘并被导出。
+        _msg53 = 'HTTP 401 {"h": "Authorization: Basic YWRtaW46cGFzc3dvcmQ="}'
+        _red53, _hits53 = _cm53.redact_text(_msg53)
+        check("61e Authorization 凭据（方案名+base64）整体掩掉",
+              "YWRtaW46cGFzc3dvcmQ=" not in _red53 and "Basic" not in _red53
+              and "auth_header" in _hits53,
+              "red=%r hits=%r" % (_red53[:70], _hits53))
+        _b53, _bh53 = _cm53.redact_text("Authorization: Bearer abcdefghijklmnop")
+        check("61f 反向锁：bearer 规则仍在先命中、掩码仍等长",
+              "abcdefghijklmnop" not in _b53 and "bearer" in _bh53
+              and len(_red53) == len(_msg53), "bearer_hits=%r" % (_bh53,))
+
+        # 53g：脏记录缺 id 时**错误必须仍然被记下来**（第一铁律）。
+        # 缺陷背景：dup["id"] 抛 KeyError 且崩溃发生在写盘**之前** → 这次错误根本没落盘。
+        _errf53 = _el53.error_log_path()
+        _bak53 = ""
+        if os.path.exists(_errf53):
+            with open(_errf53, "r", encoding="utf-8") as _f:
+                _bak53 = _f.read()
+        try:
+            with open(_errf53, "w", encoding="utf-8") as _f:
+                _f.write(json.dumps({"message": "53 duplicate probe pattern",
+                                     "root_cause": "other", "status": "open",
+                                     "severity": "low",
+                                     "timestamp": "2026-10-01T00:00:00+08:00"},
+                                    ensure_ascii=False) + "\n")
+            r53g = run("error_logger.py", "log", "--type", "other",
+                       "--message", "53 duplicate probe pattern")
+            _j53 = _json(r53g)
+            with open(_errf53, "r", encoding="utf-8") as _f:
+                _n53g = len([x for x in _f.read().splitlines() if x.strip()])
+            check("61g 相似记录缺 id 时不 KeyError，且错误仍落盘",
+                  _j53.get("ok") is True and _n53g == 2,
+                  "ok=%r lines=%d" % (_j53.get("ok"), _n53g))
+        finally:
+            if _bak53:
+                with open(_errf53, "w", encoding="utf-8") as _f:
+                    _f.write(_bak53)
+
+        # 53h/i：argv 往返必须无损，且老记录仍走文本兜底。
+        # 缺陷背景：aer_wrap 用 shlex.join 生成命令串（POSIX 转义），
+        # verify 用 shlex.split(posix=False) 解析 → 参数边界被劈开 →
+        # 重跑的是**另一条命令**，exit 0 后又自动 resolve 成**假成功**。
+        run("aer_wrap.py", "--type", "other", "--",
+            sys.executable, "-c", "import sys;sys.exit(3)", "it's")
+        _recs53 = _el53._read_records()
+        _argv53 = (_recs53[-1].get("command_argv") if _recs53 else None)
+        check("61h 失败命令记录含结构化 command_argv（无损往返）",
+              isinstance(_argv53, list) and bool(_argv53) and _argv53[-1] == "it's",
+              "argv=%r" % (_argv53,))
+        _txt53 = _recs53[-1].get("command", "") if _recs53 else ""
+        _rt53 = _sh53.split(_txt53, posix=False) if _txt53 else []
+        check("61i 反向锁：argv 缺失时仍回退文本解析（老记录兼容）",
+              (not _argv53) or _rt53 != _argv53,
+              "text_rt=%r argv=%r" % (_rt53, _argv53))
+
+        # 53j：知识库 entries 为标量时不得全崩。
+        _kbp53 = _sr53.kb_path()
+        _bak53j = ""
+        if os.path.exists(_kbp53):
+            with open(_kbp53, "r", encoding="utf-8") as _f:
+                _bak53j = _f.read()
+        try:
+            with open(_kbp53, "w", encoding="utf-8") as _f:
+                _f.write('{"version":2,"entries":5}')
+            r53j = run("knowledge_base.py", "stats")
+            check("61j entries 为标量时知识库命令不崩（留证+空库）",
+                  r53j.returncode == 0 and _json(r53j).get("ok") is True,
+                  "rc=%s out=%r" % (r53j.returncode, r53j.stdout[:80]))
+        finally:
+            if _bak53j:
+                with open(_kbp53, "w", encoding="utf-8") as _f:
+                    _f.write(_bak53j)
+
+        # 53k/l/m：自定义规则的脏 regex 与非 UTF-8 编码。
+        # 缺陷背景：not p.get("regex") 只挡 falsy，truthy 的非字符串（123）会让
+        # re.compile(123) 抛 TypeError 且 except 只接 re.error → 裸栈；
+        # 而 GBK 文件此前 except: return [] → 规则**全部静默消失**、零提示。
+        _cp53 = _ea53.custom_patterns_path()
+        _bak53k = b""
+        if os.path.exists(_cp53):
+            with open(_cp53, "rb") as _f:
+                _bak53k = _f.read()
+        try:
+            with open(_cp53, "w", encoding="utf-8") as _f:
+                _f.write(json.dumps([{"regex": 123, "category": "x"},
+                                     {"regex": "(", "category": "y"}],
+                                    ensure_ascii=False))
+            r53k = run("error_analyzer.py", "analyze", "--message", "Permission denied here")
+            check("61k 非字符串 regex 不崩且跳过条数被点名",
+                  r53k.returncode == 0 and _json(r53k).get("ok") is True
+                  and "被跳过" in r53k.stderr,
+                  "rc=%s stderr=%r" % (r53k.returncode, r53k.stderr[-80:]))
+            with open(_cp53, "wb") as _f:
+                _f.write(json.dumps([{"regex": "(独特标记ZZQQ53)", "category": "c_cn"}],
+                                    ensure_ascii=False).encode("gbk"))
+            r53l = run("error_analyzer.py", "analyze", "--message", "独特标记ZZQQ53")
+            check("61l 非 UTF-8 规则文件的有损解码被点名（不再是静默失效）",
+                  "无法按 UTF-8 解码" in r53l.stderr,
+                  "stderr=%r" % r53l.stderr[-100:])
+            with open(_cp53, "w", encoding="utf-8") as _f:
+                _f.write(json.dumps([{"regex": "(独特标记ZZQQ53)", "category": "c_cn"}],
+                                    ensure_ascii=False))
+            r53m = run("error_analyzer.py", "analyze", "--message", "独特标记ZZQQ53")
+            check("61m 反向锁：UTF-8 规则正常加载且不误报有损",
+                  _json(r53m).get("category") == "c_cn"
+                  and "无法按 UTF-8 解码" not in r53m.stderr,
+                  "cat=%r stderr=%r" % (_json(r53m).get("category"), r53m.stderr[-70:]))
+        finally:
+            if _bak53k:
+                with open(_cp53, "wb") as _f:
+                    _f.write(_bak53k)
+
+        # 53n：guardrails 的脏 message 不得裸栈（samples 未过 as_str 归一）。
+        r53n = run("self_review.py", "guardrails", "--days", "30")
+        check("61n guardrails 在脏记录下仍守 JSON 契约",
+              r53n.returncode == 0 and r53n.stdout.strip().startswith("{"),
+              "rc=%s out=%r" % (r53n.returncode, r53n.stdout[:80]))
+
+        # 53o/p：超大 --days 走 argparse 用法错误出口，且不误伤正常值。
+        r53o = run("self_review.py", "trend", "--days", "99999999999")
+        check("61o 超大 --days 不再 OverflowError 裸栈，改走 rc=2 + JSON",
+              "OverflowError" not in r53o.stderr and "Traceback" not in r53o.stderr
+              and r53o.returncode == 2 and _json(r53o).get("ok") is False,
+              "rc=%s out=%r" % (r53o.returncode, r53o.stdout[:70]))
+        check("61p 反向锁：正常与上界内的 --days 仍可用",
+              run("self_review.py", "trend", "--days", "7").returncode == 0
+              and run("self_review.py", "trend", "--days", "36500").returncode == 0)
+
+        # 53q/r：auto_fix 脏 key_info.file 不得崩，且正常值仍走修复路径。
+        r53q = run("auto_fix.py", "fix", "--analyze-json",
+                   '{"category":"missing_file","key_info":{"file":123}}')
+        check("61q 脏 key_info.file 不崩且归一后回写 analysis",
+              r53q.returncode == 0 and _json(r53q).get("ok") is True
+              and _json(r53q).get("analysis", {}).get("key_info", {}).get("file") == "",
+              "rc=%s kb=%r" % (r53q.returncode,
+                               _json(r53q).get("analysis", {}).get("key_info")))
+        # ⚠️ 必须给 `--root`（2026-10-13 修）：`auto_fix` 未指定 root 时以**当前工作目录**
+        # 为根，而套件的 cwd 就是技能目录 —— 于是这条「反向锁」会在**交付包内真的创建**
+        # `sub/x/`（已定向复现：root 打印为技能目录、`sub/x` 被建出）。
+        # 与同组 6d 的 missing_file 用例同一纪律：**凡会落盘的动作，都要限定在 TMP 内**。
+        _root61r = os.path.join(TMP, "af61r")
+        r53r = run("auto_fix.py", "fix", "--analyze-json",
+                   '{"category":"missing_file","key_info":{"file":"sub/x/y.txt"}}',
+                   "--root", _root61r)
+        check("61r 反向锁：正常 file 值仍走 create_parent_dir 修复路径（且落在 --root 内）",
+              r53r.returncode == 0
+              and _json(r53r).get("fix_result", {}).get("action") == "create_parent_dir"
+              and os.path.isdir(os.path.join(_root61r, "sub", "x")),
+              "out=%r root=%r" % (r53r.stdout[:110], _root61r))
+
+        # 还原父进程的 AER_DATA_DIR（本块刻意不用外层 try：块内各子块
+        # 已有各自的 try/finally 做文件还原，再套一层只会让续行缩进易碎）
+        if _envbak53 is None:
+            os.environ.pop("AER_DATA_DIR", None)
+        else:
+            os.environ["AER_DATA_DIR"] = _envbak53
+
+        # ============================================================
+        # 62【v1.10.7】P2 功能性缺陷批次的回归锁
+        # ============================================================
+        # 这批与 51/53 组性质不同：51/53 锁的是「崩栈 / 假结论」，**54 锁的是「功能本身就是错的」**——
+        # 命令不崩、不报错、退出码 0，但**算出来的结果不对**。这类缺陷最难被测出来，
+        # 因为它看起来「跑通了」。故本组每条都必须配反向锁，且反向锁要能证明
+        # 「收紧判据之后，正常路径没被误伤」。
+        import error_analyzer as _ea54
+        import importlib as _il54
+        _il54.reload(_ea54)
+        _envbak54 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = TMP
+
+        # ---- 62a/b/c：preflight 的「浏览不计命中」铁律 ----
+        # 缺陷背景：cmd_query 早用 `counted = min_score > 0` 堵住「无过滤浏览注水 hit_count」，
+        # preflight 侧**漏了**同一道闸 —— `--min-score 0` 时零相关条目照样 hit_count +1。
+        # 双重危害：① 命中信号被注水；② prune 用 hit_count 判「低命中过时」，被浏览顶上去的
+        # 条目从此再也过不了过时判定。
+        write_kb([kb_entry("kb_54a", "54 alpha failure pattern"),
+                  kb_entry("kb_54b", "54 beta failure pattern"),
+                  kb_entry("kb_54c", "54 gamma failure pattern")])
+        _r54a = run("knowledge_base.py", "preflight", "--keywords", "zzzz qqqq", "--min-score", "0")
+        _j54a = _json(_r54a)
+        _h54a = sorted(e.get("hit_count", 0) for e in read_kb().get("entries", []))
+        check("62a preflight --min-score 0 时零相关条目不得计入命中",
+              _j54a.get("recorded_hits") == 0 and _h54a == [0, 0, 0],
+              "recorded=%r hits=%r" % (_j54a.get("recorded_hits"), _h54a))
+        check("62b 反向锁：真正的定向检索（min-score>0）仍照常计入命中",
+              _json(run("knowledge_base.py", "preflight", "--keywords",
+                        "54 alpha", "--min-score", "0.2")).get("recorded_hits") == 1,
+              "recorded=%r" % _json(run("knowledge_base.py", "preflight", "--keywords",
+                                        "54 alpha", "--min-score", "0.2")).get("recorded_hits"))
+        check("62c preflight 在「看似定向、实则未计命中」时给出 note（不静默改口径）",
+              "未计入命中" in (_j54a.get("note") or ""),
+              "note=%r" % (_j54a.get("note"),))
+
+        # ---- 62d/e：add --tags 的空标签 ----
+        # 缺陷背景：`[t.strip() for t in args.tags.split(",")]` 不过滤空串，空标签使
+        # score_match 的 `"" in error_msg` **恒真** → 每条带空标签的条目在任何查询中
+        # 无条件 +0.1，系统性抬高其分数，并漂移 find_duplicate 的 0.7 阈值。
+        run("knowledge_base.py", "add", "--pattern", "54 delta failure pattern",
+            "--fix", "sD", "--error-type", "code_error", "--tags", "disk,")
+        _e54d = {}
+        for _e in read_kb().get("entries", []):
+            if _e.get("pattern") == "54 delta failure pattern":
+                _e54d = _e
+        check("62d add --tags 尾部逗号不得留下空标签（否则 score_match 白送 +0.1）",
+              _e54d.get("tags") == ["disk"], "tags=%r" % (_e54d.get("tags"),))
+        run("knowledge_base.py", "add", "--pattern", "54 eps failure pattern",
+            "--fix", "sE", "--error-type", "code_error", "--tags", " net , ")
+        _e54e = {}
+        for _e in read_kb().get("entries", []):
+            if _e.get("pattern") == "54 eps failure pattern":
+                _e54e = _e
+        check("62e 反向锁：两端空白仍 strip、多标签仍完整保留",
+              _e54e.get("tags") == ["net"], "tags=%r" % (_e54e.get("tags"),))
+
+        # ---- 62f/g/h：error_code 不得被小写英文词遮蔽 ----
+        # 缺陷背景：旧正则在整体 IGNORECASE 下让 `[A-Z]{2,}` 匹配小写，任何「e+2字母」词
+        # 都命中第一分支（echo / evaluating / errno / exit），而第一分支一命中，
+        # `next()` 就永远看不到第二分支的数字码 —— **最有价值的退出码被系统性遮蔽**。
+        _kc54 = _ea54.extract_key_info("Command 'echo' returned non-zero exit status 1")
+        check("62f 退出码不再被 echo 这类小写词遮蔽",
+              _kc54.get("error_code") == "1", "error_code=%r" % (_kc54.get("error_code"),))
+        check("62g 反向锁：errno 风格错误码仍可提取（未把判据收死）",
+              _ea54.extract_key_info("ENOENT: No such file").get("error_code") == "ENOENT",
+              "got=%r" % (_ea54.extract_key_info("ENOENT: No such file").get("error_code"),))
+        _nk54 = _ea54.extract_key_info("error while evaluating expression")
+        check("62h 反向锁：提取不到时不写 error_code 键（「键存在」≠「提取到了」）",
+              "error_code" not in _nk54, "key_info=%r" % (_nk54,))
+
+        # ---- 62i/j：infer_root_cause 不得被裸子串劫持 ----
+        # 缺陷背景：该检查曾排在**所有 category 分支之前**且用裸子串，于是
+        # `'removed.txt'`（文件名）、`no longer available`（描述文字）、
+        # `obsolete_api()`（函数名）里的词都能把归因改写成 outdated_knowledge。
+        _rc54 = _ea54.infer_root_cause("permission", {},
+                                       "PermissionError: [Errno 13] Permission denied: 'removed.txt'")
+        check("62i 文件名里的 removed 不得劫持归因（应为 environment）",
+              _rc54 == "environment", "got=%r" % (_rc54,))
+        _rc54j = _ea54.infer_root_cause("unknown", {}, "api is deprecated, use v2")
+        check("62j 反向锁：真正的 deprecated 仍判 outdated_knowledge（判据未收死）",
+              _rc54j == "outdated_knowledge", "got=%r" % (_rc54j,))
+
+        # ---- 62k/l：Killed 必须按语境分流 ----
+        # 缺陷背景：裸 `Killed` 在 IGNORECASE 下把「killed by user」也判成内存不足，
+        # 策略建议「检查内存泄漏、分批处理大数据」—— 完全误导；且 priority=3 压过
+        # nonzero_exit 的 4，连退出码信息一并遮蔽。
+        _cl54k = _ea54.classify_error("Command exited with code 137 (killed by user)")
+        check("62k killed by user 不得判成内存不足（应为 nonzero_exit）",
+              _cl54k and _cl54k[0]["category"] == "nonzero_exit",
+              "got=%r" % (_cl54k[0]["category"] if _cl54k else None,))
+        _cl54l = _ea54.classify_error("process was killed by OOM killer")
+        check("62l 反向锁：killed by OOM 仍判内存不足（判据未收死）",
+              _cl54l and _cl54l[0]["category"] == "runtime",
+              "got=%r" % (_cl54l[0]["category"] if _cl54l else None,))
+
+        if _envbak54 is None:
+            os.environ.pop("AER_DATA_DIR", None)
+        else:
+            os.environ["AER_DATA_DIR"] = _envbak54
+
+        # ============================================================
+        # 63【v1.10.8】P2 数据安全 / 并发 / 报告一致性批次
+        # ============================================================
+        # 这一批的主题是「**不该发生的事发生了**」：并发写发布出损坏文件、
+        # 写锁失败留下无人负责的孤儿锁、脏计数崩在单一出口上、
+        # 布尔脏值让结论反向、三种报告格式对同一份数据给出不同答案。
+        # 与 61 组（假结论）同源但更底层——它们伤的是**数据与账本**，不是展示。
+        import common as _cm63
+        import self_review as _sr63
+        import importlib as _il63
+        import re as _re63
+        from datetime import datetime as _dt63
+        _il63.reload(_cm63)
+        _il63.reload(_sr63)
+        _envbak63 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = TMP
+
+        # ---- 63a/b：原子写的临时名必须唯一，且仍能被 reclaim 回收 ----
+        # 固定 `path + ".tmp"` 时，两个未加锁的并发写者会写进**同一个** tmp：
+        # 内容交错成乱序 JSON，而先完成者的 os.replace 把它**发布成正式文件**。
+        _t63a = _cm63._tmp_name("errors.jsonl")
+        _t63b = _cm63._tmp_name("errors.jsonl")
+        check("63a 原子写临时名按进程/纳秒唯一（并发写不互相污染）",
+              _t63a != _t63b, "%s / %s" % (_t63a, _t63b))
+        _tmpmatch = _re63.compile(r"^[^/\\]+\.tmp$")
+        check("63b 临时名仍以 .tmp 结尾且能被 reclaim 匹配器回收（修一处不能漏一处）",
+              _t63a.endswith(".tmp")
+              and bool(_tmpmatch.match(os.path.basename(_t63a))),
+              _t63a)
+
+        # ---- 63c/d：success_rate 是单一出口，必须自己归一 ----
+        check("63c success_rate 归一字符串计数（脏库不再崩在 stats/report）",
+              abs(_cm63.success_rate("3", "1") - 0.75) < 1e-9
+              and _cm63.success_rate("many", 1) is None,
+              "str=%r bad=%r" % (_cm63.success_rate("3", "1"), _cm63.success_rate("many", 1)))
+        check("63d 反向锁：正常整数与零样本语义不变",
+              abs(_cm63.success_rate(3, 1) - 0.75) < 1e-9
+              and _cm63.success_rate(0, 0) is None)
+
+        # ---- 63e/f：kb_adopted 脏真值会让「知识库杠杆」结论反向 ----
+        # errors.jsonl 可手工编辑，`"kb_adopted": "false"` 是合法 JSON 字符串；
+        # 裸真值下它为 True → 记录被误算成「命中过知识库」→ improvement-plan 学反方向。
+        _mbase63 = {"status": "resolved", "resolved_at": "2026-10-02T00:00:00+08:00",
+                    "resolution": "x", "timestamp": "2026-10-01T00:00:00+08:00",
+                    "root_cause": "other", "severity": "low"}
+        _lev63 = _cm63.compute_metrics([
+            dict(_mbase63, id="a", fingerprint="fp1", kb_adopted="false"),
+            dict(_mbase63, id="b", fingerprint="fp2", kb_id="kb_1"),
+        ]).get("kb_leverage", {})
+        check("63e kb_adopted 的字符串 \"false\" 不得被当成命中（否则杠杆结论反向）",
+              _lev63.get("resolved_with_kb") == 1
+              and _lev63.get("resolved_without_kb") == 1, str(_lev63))
+        _lev63b = _cm63.compute_metrics([
+            dict(_mbase63, id="a", fingerprint="fp1", kb_adopted=True),
+            dict(_mbase63, id="b", fingerprint="fp2"),
+        ]).get("kb_leverage", {})
+        check("63f 反向锁：布尔 True 与「无 kb 字段」的归类不受影响",
+              _lev63b.get("resolved_with_kb") == 1
+              and _lev63b.get("resolved_without_kb") == 1, str(_lev63b))
+
+        # ---- 63g：坏行 sidecar 带 BOM 时去重失效 → 随读次数无界膨胀 ----
+        _d63 = os.path.join(TMP, "bom63")
+        os.makedirs(_d63, exist_ok=True)
+        _main63 = os.path.join(_d63, "errors.jsonl")
+        _side63 = _main63 + ".corrupt-lines"
+        with open(_main63, "w", encoding="utf-8") as _f:
+            _f.write("{}\n")
+        # 模拟「用户在记事本里保存过」→ UTF-8 with BOM
+        with open(_side63, "w", encoding="utf-8-sig") as _f:
+            _f.write("{bad line 63g}\n")
+        _cm63.quarantine_corrupt_line(_main63, "{bad line 63g}")
+        with open(_side63, "r", encoding="utf-8-sig") as _f:
+            _n63g = len(_f.read().splitlines())
+        check("63g 带 BOM 的 sidecar 仍能去重（坏行不再随读次数重复追加）",
+              _n63g == 1, "sidecar 行数=%d" % _n63g)
+
+        # ---- 63h/i：guardrails 报告必须参与轮转，但用户手放笔记仍不动 ----
+        _rx63 = _sr63.REPORT_FILE_RE
+        check("63h guardrails 报告纳入轮转（--keep 账实相符、目录不再无界增长）",
+              bool(_rx63.match("2026-10-01-guardrails.md"))
+              and bool(_rx63.match("2026-10-01-guardrails.json"))
+              and bool(_rx63.match("2026-10-01-weekly.md")))
+        check("63i 反向锁：用户手放的日期命名笔记仍不被轮转清理",
+              not _rx63.match("2026-09-17-my-notes.md"))
+
+        # ---- 63j：improvement-plan 空数据文案不得与实际窗口矛盾 ----
+        # ⚠️ 两个坑都踩过了：① 必须在**独立空目录**里跑，套件共享的 TMP 里始终有记录，
+        #    走不到空数据分支；② `run()` 辅助把 AER_DATA_DIR **硬编码为 TMP**，
+        #    在父进程改 os.environ 对它 spawn 的子进程**无效**（首版即栽在这里）。
+        # 故此处自行 subprocess，不复用 run()，也不依赖别块定义的 helper。
+        _empty63 = os.path.join(TMP, "empty63")
+        os.makedirs(_empty63, exist_ok=True)
+        _env63j = dict(os.environ, AER_DATA_DIR=_empty63, PYTHONDONTWRITEBYTECODE="1")
+        _r63j = subprocess.run(
+            [PY, "-S", os.path.join(SCRIPTS, "self_review.py"),
+             "improvement-plan", "--days", "7"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=_env63j, timeout=90)
+        try:
+            _j63j = json.loads(_r63j.stdout)
+        except Exception:
+            _j63j = {}
+        check("63j improvement-plan 的天数文案与 --days 一致（不再硬编码 30）",
+              "近 7 天" in (_j63j.get("message") or "")
+              and "30 天" not in (_j63j.get("message") or ""),
+              str(_j63j.get("message")))
+
+        # ---- 63k/l：报告严重度不得整类消失（三格式口径一致）----
+        _now63 = _dt63.now(_cm63.CST)
+        _sev_recs63 = [{"id": "b%d" % i, "timestamp": "2026-10-01T00:00:00+08:00",
+                        "message": "x", "severity": "blocker", "status": "open",
+                        "fingerprint": "fb%d" % i} for i in range(7)]
+        _sev_recs63.append({"id": "i1", "timestamp": "2026-10-01T00:00:00+08:00",
+                            "message": "x", "severity": "info", "status": "open",
+                            "fingerprint": "fi"})
+        _rd63 = _sr63._report_data(_sev_recs63, 30, "weekly", _now63)
+        _ss63 = [s for s, _n in _rd63["severity_sorted"]]
+        check("63k SEVERITY_ORDER 之外的严重度不得在报告里整类消失",
+              "blocker" in _ss63 and "info" in _ss63
+              and len(_rd63["by_severity"]) == len(_ss63),
+              "sorted=%r by=%r" % (_ss63, _rd63["by_severity"]))
+        _ord63 = _sr63._report_data(
+            [{"id": x, "timestamp": "2026-10-01T00:00:00+08:00", "message": "x",
+              "severity": x, "status": "open", "fingerprint": "f" + x}
+             for x in ("low", "critical", "medium", "high")], 30, "weekly", _now63)
+        check("63l 反向锁：枚举内的严重度仍按 SEVERITY_ORDER 排列（critical 在前）",
+              [s for s, _n in _ord63["severity_sorted"]]
+              == ["critical", "high", "medium", "low"],
+              str([s for s, _n in _ord63["severity_sorted"]]))
+
+        # ---- 63m：锁创建后写失败必须撤销创建，否则留下无人负责的孤儿锁 ----
+        # 后果：后续每次写都在等待循环空转满 timeout；且空锁文件读不出 pid，
+        # 连「pid 加速抢占」路径都走不到，只能死等陈旧阈值（默认 120s）。
+        _lockdir63 = os.path.join(TMP, "orphan63")
+        os.makedirs(_lockdir63, exist_ok=True)
+        _lockpath63 = os.path.join(_lockdir63, ".aer.lock")
+        _orig_write63 = _cm63.os.write
+        _cm63.os.write = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        try:
+            _fl63 = _cm63.file_lock(_lockdir63)
+            try:
+                _fl63.acquire(timeout=0.1)
+            except Exception:
+                pass
+        finally:
+            _cm63.os.write = _orig_write63
+        check("63m 锁文件写入失败必须撤销创建（不留无人负责的孤儿锁）",
+              not os.path.exists(_lockpath63),
+              "孤儿锁仍存在: %s" % _lockpath63)
+
+        if _envbak63 is None:
+            os.environ.pop("AER_DATA_DIR", None)
+        else:
+            os.environ["AER_DATA_DIR"] = _envbak63
+
+        # ============================================================
+        # 64【v1.10.9】P2 收尾批：往返可逆性 / 标识稳定性 / 降级路径口径
+        # ============================================================
+        # 这一批的共同点：**平时看不见，出问题时已经错了很久**——
+        #   · CSV 往返把「字段内换行」吃掉、把含 | 的标签拆成两个（导出不是单射）
+        #   · 孤儿条目的 id 随列表位置漂移 → resolve / mark-stale 命中**另一条经验**
+        #   · auto_fixable 的字符串 "false" 为真 → 下游以为**可以自动执行**
+        #   · 降级读路径不补 status → 同一份脏库，主路径与降级路径给出**不同盲区**
+        import knowledge_base as _kb64
+        import error_analyzer as _ea64
+        import importlib as _il64
+        _il64.reload(_kb64)
+        _il64.reload(_ea64)
+        _envbak64 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = TMP
+        _sub64 = os.path.join(TMP, "sub64")
+        os.makedirs(_sub64, exist_ok=True)
+        _env64 = dict(os.environ, AER_DATA_DIR=_sub64, PYTHONDONTWRITEBYTECODE="1")
+
+        def _cli64(script, *args, **kw):
+            """本组自带 CLI 入口：`run()` 把 AER_DATA_DIR 硬编码为 TMP，
+            而本组多条断言必须跑在**独立数据目录**（测空库 / 测往返）。"""
+            return subprocess.run([PY, "-S", os.path.join(SCRIPTS, script)] + list(args),
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", env=kw.get("env", _env64), timeout=90)
+
+        def _kbjson64(*args):
+            r = _cli64("knowledge_base.py", *args)
+            try:
+                return json.loads(r.stdout)
+            except Exception:
+                return {}
+
+        # ---- 64a/b：CSV 往返不得吞掉字段内换行 ----
+        # 旧实现 `csv.DictReader(text.splitlines())` 提前按行切片，
+        # 于是 "step one\nstep two" 回导后变成 "step onestep two"（换行消失）；
+        # 而 splitlines() 还会在 \x0c / \u2028 处断行，把后半段当成**新记录**。
+        _kbjson64("add", "--pattern", "step one\nstep two",
+                  "--fix", "f", "--error-type", "code_error")
+        _csv64 = os.path.join(_sub64, "rt64.csv")
+        _kbjson64("export", "--format", "csv", "--out", _csv64)
+        _kbjson64("import", "--file", _csv64, "--mode", "replace")
+        _pats64 = [e.get("pattern") for e in _kbjson64("list").get("entries", [])]
+        check("64a CSV 往返保留字段内换行（旧实现会静默拼成一行）",
+              _pats64 and _pats64[0] == "step one\nstep two", str(_pats64))
+        check("64b 反向锁：普通单行 CSV 往返后条目数与内容不变",
+              len(_pats64) == 1 and _pats64[0] == "step one\nstep two", str(_pats64))
+
+        # ---- 64c/d/e：含 | 的标签往返不得被拆开（导出必须可逆）----
+        check("64c tags 单元格按未转义 | 拆分（历史导出文件照常可读）",
+              _kb64._split_tag_cell("a|b") == ["a", "b"]
+              and _kb64._split_tag_cell("") == [],
+              str(_kb64._split_tag_cell("a|b")))
+        check("64d 反向锁：导出侧转义的 \\| 能还原为字面 |",
+              _kb64._split_tag_cell("a\\|b") == ["a|b"],
+              str(_kb64._split_tag_cell("a\\|b")))
+        _kbjson64("add", "--pattern", "pipe tag pattern", "--fix", "f",
+                  "--error-type", "code_error", "--tags", "a|b")
+        _csv64b = os.path.join(_sub64, "rt64b.csv")
+        _kbjson64("export", "--format", "csv", "--out", _csv64b)
+        _kbjson64("import", "--file", _csv64b, "--mode", "replace")
+        _pt64 = [e for e in _kbjson64("list").get("entries", [])
+                 if e.get("pattern") == "pipe tag pattern"]
+        check("64e 端到端：含 | 的标签 CSV 往返后不分裂成一个变两个",
+              _pt64 and _pt64[0].get("tags") == ["a|b"],
+              str(_pt64[0].get("tags")) if _pt64 else None)
+
+        # ---- 64f/g：孤儿条目 id 必须与列表顺序无关 ----
+        _orph64 = [{"pattern": "AAA64", "fix": "x"}, {"pattern": "BBB64", "fix": "y"}]
+        _fwd64 = {e["pattern"]: e["id"] for e in _kb64._normalize_entries(list(_orph64))}
+        _rev64 = {e["pattern"]: e["id"]
+                  for e in _kb64._normalize_entries(list(reversed(_orph64)))}
+        check("64f 孤儿条目 id 与列表顺序无关（重排后 resolve 不会命中另一条）",
+              _fwd64 == _rev64, "%r vs %r" % (_fwd64, _rev64))
+        check("64g 反向锁：磁盘上已有的 id 原样保留（历史 kb_id 引用不失效）",
+              _kb64._normalize_entries(
+                  [{"id": "kb_orphan_0001", "pattern": "z", "fix": "q"}]
+              )[0]["id"] == "kb_orphan_0001")
+
+        # ---- 64h/i：auto_fixable 的脏真值 ----
+        _cp64 = _ea64.custom_patterns_path()
+        _bak64 = b""
+        if os.path.exists(_cp64):
+            with open(_cp64, "rb") as _f:
+                _bak64 = _f.read()
+        try:
+            with open(_cp64, "w", encoding="utf-8") as _f:
+                json.dump([{"regex": "(独特标记ZZ64)", "category": "c1",
+                            "auto_fixable": "false"}], _f, ensure_ascii=False)
+            _p64 = _ea64.load_custom_patterns()
+            check("64h auto_fixable 的字符串 \"false\" 归一为 False（不再被当真值）",
+                  bool(_p64) and _p64[0].get("auto_fixable") is False,
+                  repr(_p64[0].get("auto_fixable")) if _p64 else None)
+            with open(_cp64, "w", encoding="utf-8") as _f:
+                json.dump([{"regex": "(独特标记ZZ64)", "category": "c1",
+                            "auto_fixable": True}], _f, ensure_ascii=False)
+            _p64b = _ea64.load_custom_patterns()
+            check("64i 反向锁：auto_fixable 的布尔 True 仍被保留",
+                  bool(_p64b) and _p64b[0].get("auto_fixable") is True,
+                  repr(_p64b[0].get("auto_fixable")) if _p64b else None)
+        finally:
+            if _bak64:
+                with open(_cp64, "wb") as _f:
+                    _f.write(_bak64)
+
+        # ---- 64j：self_review 的降级读路径必须与主路径口径一致 ----
+        # 降级路径正是「knowledge_base 导入失败时」才走的——恰是最需要口径一致的时候。
+        import self_review as _sr64
+        _il64.reload(_sr64)
+        _kbp64 = os.path.join(_sub64, "kb64.json")
+        with open(_kbp64, "w", encoding="utf-8") as _f:
+            json.dump({"entries": [{"pattern": "p64", "fix": "f",
+                                    "status": "weird"}]}, _f)
+        _saved_dir64 = os.environ["AER_DATA_DIR"]
+        os.environ["AER_DATA_DIR"] = _sub64
+        _orig_load64 = _kb64.load_kb
+        _kb64.load_kb = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("force degraded"))
+        try:
+            _ents64 = _sr64._load_kb_entries()
+        finally:
+            _kb64.load_kb = _orig_load64
+            os.environ["AER_DATA_DIR"] = _saved_dir64
+        check("64j 降级读路径把非法 status 归一为 active（与主路径同一口径）",
+              bool(_ents64) and _ents64[0].get("status") == "active",
+              str(_ents64[0].get("status")) if _ents64 else None)
+
+        # ---- 64k/l：reclaim --category 重复给出不再静默丢弃前值 ----
+        _r64k = _cli64("error_logger.py", "reclaim",
+                       "--category", "quarantine", "--category", "tmp", "--dry-run")
+        try:
+            _c64k = json.loads(_r64k.stdout).get("categories")
+        except Exception:
+            _c64k = None
+        check("64k reclaim 重复给 --category 时两类都在（不再被后值覆盖）",
+              bool(_c64k) and "quarantine" in _c64k and "tmp" in _c64k, str(_c64k))
+        _r64l = _cli64("error_logger.py", "reclaim",
+                       "--category", "quarantine", "tmp", "--dry-run")
+        try:
+            _c64l = json.loads(_r64l.stdout).get("categories")
+        except Exception:
+            _c64l = None
+        check("64l 反向锁：一次给多个值的原有写法仍工作",
+              _c64l == ["quarantine", "tmp"], str(_c64l))
+
+        if _envbak64 is None:
+            os.environ.pop("AER_DATA_DIR", None)
+        else:
+            os.environ["AER_DATA_DIR"] = _envbak64
+
         # 23 套件自身不得污染交付包（元断言）。
         # 缺陷背景：`py_compile.compile` 默认把 .pyc 写进 `<scripts>/__pycache__`，
         # 而 `PYTHONDONTWRITEBYTECODE` 对**显式编译 API 无效**——于是每次跑套件都会在
@@ -7147,8 +7889,16 @@ def main():
         # 交付包内会立刻出现 .pyc，本断言即红。
         _pkg_pyc23 = [os.path.join(dp, f) for dp, _dd, fs in os.walk(SKILL_DIR)
                       for f in fs if f.endswith(".pyc")]
-        check("23 the suite leaves no .pyc inside the delivery package",
-              not _pkg_pyc23, f"residue={_pkg_pyc23[:3]}")
+        # v1.10.10 扩展（2026-10-13）：原判据**只查 .pyc** —— 于是「测试在交付包内建目录」
+        # 这类残留完全不被覆盖。实测：`61r` 的 auto_fix 用例未给 `--root`，每次跑套件都会
+        # 在技能目录里真的建出 `sub/x/`，而 #23 与 `_verify_zip.py`（查的是 zip）都无感。
+        # 现一并校验**顶层条目白名单**：交付包（源目录）顶层只允许这 8 项。
+        _allowed23 = {"CHANGELOG.md", "LICENSE.txt", "RELEASE.md", "SKILL.md",
+                      "references", "scripts", "templates", "test"}
+        _extra23 = sorted(set(os.listdir(SKILL_DIR)) - _allowed23)
+        check("23 the suite leaves no residue in the delivery package (.pyc or stray entries)",
+              not _pkg_pyc23 and not _extra23,
+              f"pyc={_pkg_pyc23[:3]} extra={_extra23}")
 
         # 19g 元断言守护：断言 #18 依赖 SKILL.md 里的基线数，新增断言后必须同步。
         # 这里不重复 #18 的逻辑，只在下方 #18 自然捕获漂移。

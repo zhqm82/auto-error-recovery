@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-修复经验知识库（auto-error-recovery 1.10.4 · knowledge_base 模块）- 支持去重、命中率排序、
+修复经验知识库（auto-error-recovery 1.10.9 · knowledge_base 模块）- 支持去重、命中率排序、
 过时标记和定期维护。
 
 注：本文件 docstring 曾以 v0.3.0 标注，那是该模块最近一次功能变更的小版本；
@@ -23,6 +23,7 @@
   python knowledge_base.py import --file <path> --mode merge|replace
 """
 import csv
+import hashlib
 import json
 import os
 import re
@@ -70,15 +71,24 @@ def _normalize_entries(entries):
     写回会产生预期外的副作用；真正的修复由写路径（cmd_import / add）落成正式值。
     """
     safe = []
-    n = 0
     for raw in (entries or []):
         if not isinstance(raw, dict):
             continue  # 非对象条目无法参与任何匹配，丢弃而非让整个知识库崩溃
-        n += 1
         e = dict(raw)
         eid = str(e.get("id") or "").strip()
-        # id 缺失时不占用 kb_NNNN 序列，否则会与 next_id 的分配撞号
-        e["id"] = eid or f"kb_orphan_{n:04d}"
+        # v1.10.9 修复（id 随重排漂移 → resolve 回填指向**错误条目**）：
+        # 旧实现 `f"kb_orphan_{n:04d}"` 的 n 是**列表位置**，于是同一份数据只要被重排
+        # （手工编辑 / 跨机器合并 / 任何重新排序），AAA 与 BBB 的 id 就会互换。
+        # 而 `resolve --kb-id` 与 `mark-stale` 都按 id 定位 → 命中的是**另一条经验**。
+        # 改为**内容派生**：用 pattern+fix 的短哈希，id 与顺序无关。
+        # 向后兼容（重要）：磁盘上已存在的 `kb_orphan_0001` 走的是上面的 `eid` 分支
+        # （非空即原样保留），**不会被改名**；只有真正缺 id 的条目才用新方案。
+        # 故这是**一次性**的编号变化，不会让任何历史 kb_id 引用失效。
+        if not eid:
+            _basis = ("%s\x00%s" % (e.get("pattern"), e.get("fix"))).encode("utf-8", "replace")
+            e["id"] = "kb_orphan_%08x" % (int(hashlib.sha256(_basis).hexdigest()[:8], 16) & 0xFFFFFFFF)
+        else:
+            e["id"] = eid
         if not isinstance(e.get("pattern"), str):
             e["pattern"] = str(e.get("pattern") or "")
         if not isinstance(e.get("fix"), str):
@@ -145,6 +155,15 @@ def load_kb():
         kb["last_maintained"] = ""
     if "entries" not in kb:
         kb["entries"] = []
+    # v1.10.6 修复（P1）：`entries` 必须是**列表**。此前只校验「键存在」，
+    # 于是 `{"version":2,"entries":5}` 进 `_normalize_entries` 的 `for raw in (entries or [])`
+    # ——`5 or []` 就是 5（truthy），对 int 迭代直接 TypeError:
+    # 'int' object is not iterable。实测该形态下 stats/list/query/add **四个命令全崩**
+    # （rc=1、stdout 0 字节），整个知识库不可用 —— 而闭环里「知识库不可用」等于经验全失忆。
+    # 与「顶层不是 dict」「文件损坏」同策略：留证 + 空库，不崩、不静默改写。
+    if not isinstance(kb["entries"], (list, tuple)):
+        backup_corrupt(kb_path())
+        return {"entries": [], "version": 2, "last_maintained": ""}
     kb["entries"] = _normalize_entries(kb["entries"])
     return kb
 
@@ -489,7 +508,14 @@ def cmd_add(args):
         # 而 tags 参与 score_match 的 +0.1 加成，抹掉等于让这条经验在检索里悄悄降级，
         # 用户看到的只是「最近好像没再命中它」，无从归因。
         if args.tags:
-            dup["tags"] = [t.strip() for t in args.tags.split(",")]
+            # v1.10.7 修复（功能性缺陷 · 污染排序）：旧写法
+            # `[t.strip() for t in args.tags.split(",")]` **不过滤空串** ——
+            # `--tags "disk,"` 产出 `['disk', '']`，而 score_match 对空标签执行
+            # `"" in error_msg.lower()` → **恒为 True** → 每条带空标签的条目在任何查询中
+            # 无条件 +0.1。实测同一条 pattern：无标签 0.25、带空标签 0.35。
+            # 影响不止排序：`find_duplicate` 的 0.7 去重阈值也随之漂移。
+            # 与导入路径 `_norm_entry` 的 `if t` 过滤口径对齐（导入已过滤，add 漏了）。
+            dup["tags"] = [t.strip() for t in args.tags.split(",") if t.strip()]
         if "success_count" not in dup:
             dup["success_count"] = 0
         if "fail_count" not in dup:
@@ -504,7 +530,8 @@ def cmd_add(args):
         "pattern": args.pattern,
         "fix": args.fix,
         "error_type": args.error_type,
-        "tags": [t.strip() for t in args.tags.split(",")] if args.tags else [],
+        # v1.10.7：与上面 --force 更新路径同一修法（空标签会让 score_match 无条件 +0.1）。
+        "tags": [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else [],
         "created_at": now_iso(),
         "updated_at": "",
         "hit_count": 0,
@@ -669,6 +696,15 @@ def cmd_prune(args):
     min_hits = args.min_hits if args.min_hits is not None else 0
     to_stale = []
     for entry in kb["entries"]:
+        # v1.10.5 修复：**已经是 stale 的条目必须跳过**，否则人工复核痕迹会被自动文案顶掉。
+        # 旧实现没有这道守卫，而 stale_verdict 只看 created_at/hit_count、不看 status，
+        # 于是每次 prune 都会对已 stale 的条目重复执行下面三行赋值：
+        #   mark-stale --reason "人工复核：仍适用但保留"  →  prune  →  stale_reason 变成
+        #   "自动维护：超过 90 天且命中 0 次…"，原始标记时间 stale_at 一并被覆盖。
+        # 人工判断依据正是「不重复犯错」的依据，被自动维护顶掉后无从追查。
+        # 语义上也应如此：过时标记只需打一次，再次标记不产生新信息。
+        if entry.get("status") == "stale":
+            continue
         # 过时判定唯一出口在 common.stale_verdict（prune 与 stale-check 共用同一口径）：
         # 此前这里自用一份 `hits <= min_hits and age > STALE_DAYS`，既不覆盖 180 天复核规则，
         # 也在 created 不可解析时被 except 静默吞掉，导致该标记过时的永远不标。
@@ -760,7 +796,11 @@ def cmd_export(args):
                              "last_hit_at", "stale_reason", "stale_at"])
             for e in kb["entries"]:
                 writer.writerow([e.get("id", ""), e.get("pattern", ""), e.get("fix", ""),
-                                 e.get("error_type", ""), "|".join(e.get("tags", [])),
+                                 e.get("error_type", ""),
+                                 # v1.10.9：标签内的 `\` 与 `|` 须转义，否则导入无法还原
+                                 # （导出不是单射 → 往返后标签被悄悄改写）。
+                                 "|".join(str(x).replace("\\", "\\\\").replace("|", "\\|")
+                                          for x in (e.get("tags") or [])),
                                  e.get("hit_count", 0), e.get("success_count", 0), e.get("fail_count", 0),
                                  e.get("status", ""), e.get("created_at", ""), e.get("updated_at", ""),
                                  e.get("last_hit_at", ""), e.get("stale_reason", ""), e.get("stale_at", "")])
@@ -822,7 +862,41 @@ _IMPORT_FIELD_NAMES = ("id", "pattern", "fix", "error_type", "tags",
                        "stale_reason", "stale_at")
 
 
-def _norm_entry(src):
+def _split_tag_cell(cell):
+    """解析 tags 单元格：按**未被转义**的 `|` 拆分，并把 `\\|` 还原为 `|`。
+
+    v1.10.9（导出不是单射 · CSV 往返不可逆）：旧实现 `cell.split("|")` 无法区分
+    「分隔符」与「值里本来就有的 |」——实测 `add --tags "a|b"` 导出该列写 `a|b`，
+    回导后 tags 变成 `['a','b']`：**一个标签变两个**，且 score_match 的 tag 加成语义已改变。
+    对称修复放在**导出侧**转义（标签内的 `\\` → `\\\\`、`|` → `\\|`），此处负责还原。
+
+    向后兼容：历史导出文件里不存在 `\\|`，按「未转义 `|`」拆分的结果与旧实现**完全一致**，
+    故老文件照样能正确导入——这是选择「导出侧转义」而不是「改分隔符」的原因
+    （改分隔符会让全部历史文件失效）。
+
+    反向锁：末尾悬空的 `\\` 按字面 `\\` 保留，不吞掉。
+    """
+    out, cur, esc = [], "", False
+    for ch in cell:
+        if esc:
+            cur += ch
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == "|":
+            if cur.strip():
+                out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if esc:
+        cur += "\\"
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def _norm_entry(src, csv_mode=False):
     """导入条目字段规范化的单一出口（CSV / JSON 两个分支共用同一字段集）。
 
     为什么必须集中：JSON 是第三方导出/手工编辑的，缺 id、缺 pattern、tags 写成列表、
@@ -857,12 +931,31 @@ def _norm_entry(src):
     if isinstance(_tags, list):
         tags = [str(t) for t in _tags if t]
     elif isinstance(_tags, str):
-        tags = [t for t in _tags.split("|") if t]
+        # v1.10.9：解析交给单一出口（导出侧对值内的 `|` 做转义，见 _split_tag_cell）
+        tags = _split_tag_cell(_tags)
     else:
         tags = []
     # 真实提供了哪些字段（CSV 的 DictReader 对缺列会给 None，故 None 不算「提供」）。
     # 必须在构造 entry 之前算好——在 dict 字面量内部用推导式引用 entry 会 UnboundLocalError。
-    provided = {k for k in _IMPORT_FIELD_NAMES if has(k) and raw(k) is not None}
+    #
+    # v1.10.5 修复（P0 数据丢失·条目复活）：**CSV 的空单元格也不算「提供」**。
+    # 旧判据 `raw(k) is not None` 只覆盖「缺列」，漏了「留空」——而留空恰恰是 CSV 人工编辑
+    # 最常见的形态（用 Excel/记事本改一格 fix，顺手清空别的格子）。DictReader 对
+    # 「列存在但单元格为空」给的是 ""，不是 None，于是 "" 通过了 is not None：
+    #   库中 kb_0001 已被人工标记 stale → 导出 CSV → 人为清空 status/stale_reason 两格
+    #   → merge 回导 → status 被覆盖成 "" → load_kb 规范化把 "" 视为 active
+    #   → **条目被复活**，人工复核痕迹一并清空（实测 query 由 0 匹配变 1 匹配）。
+    #
+    # ⚠️ 但**只在 CSV 模式**下这么判。JSON 导入方的 `""` 是**显式声明「把这个字段清空」**，
+    # 与「没提到这个字段」语义相反：run_all.py 用例 16w 锁住的正是这条——
+    # 导入 {status:"active", stale_reason:"", stale_at:""} 必须能把 stale 清掉。
+    # 两种来源对空串的含义不同，故不能一刀切（曾在此一刀切，导致 16w 转红）。
+    # 取值用 `not in (None, "")` 而非统一 falsy 判定：计数字段的 0 / "0" 是合法取值，
+    # 不能被当成「没提供」而跳过 max() 合并。
+    if csv_mode:
+        provided = {k for k in _IMPORT_FIELD_NAMES if has(k) and raw(k) not in (None, "")}
+    else:
+        provided = {k for k in _IMPORT_FIELD_NAMES if has(k) and raw(k) is not None}
     entry = {
         "id": txt("id"),
         "pattern": txt("pattern"),
@@ -919,7 +1012,20 @@ def cmd_import(args):
         # 现改为与 JSON 分支共用 _decode_import_bytes —— 两分支不再各写一份读取逻辑。
         try:
             text, replaced = _decode_import_bytes(args.file)
-            imported = [_norm_entry(row) for row in csv.DictReader(text.splitlines())]
+            # v1.10.9 修复（CSV 往返丢数据 · 真实不可逆）：
+            # 旧写法 `csv.DictReader(text.splitlines())` 先把文本**按行切开**再交给解析器，
+            # 于是「字段内部的换行」被提前腰斩：一条 pattern = "step one\nstep two"
+            # 导出时正确写成带引号的多行字段，回导后变成 **"step onestep two"**（换行消失）。
+            # 更危险的是 `str.splitlines()` 还会在 \x0b / \x0c / \u2028 / \x85 处断行——
+            # 含换页符的字段被静默拆成两行，后半行被当成**新记录**，
+            # 于是导入凭空多出条目。实测对照：`csv.DictReader(io.StringIO(text))` 两者都正确。
+            # 修法：让解析器自己处理引号内换行——CSV 模块本就支持带引号的多行字段，
+            # 是我们提前切片才让它失效的。
+            # ⚠️ `io` 在本模块只有 cmd_export 内的**局部**导入（`import io as _io`），
+            #    模块作用域并不可用，故此处同样局部导入——别以为上面 import 过就能直接用。
+            import io as _io
+            imported = [_norm_entry(row, csv_mode=True)
+                        for row in csv.DictReader(_io.StringIO(text))]
         except (OSError, csv.Error) as e:
             # 解码异常已被容错吸收；此处只剩「文件读不了」与「CSV 结构畸形」
             print(json.dumps({"ok": False, "error": f"CSV 读取失败：{e}"},
@@ -938,7 +1044,28 @@ def cmd_import(args):
         if isinstance(doc, list):
             raw_entries = doc  # 顶层列表（第三方导出常见形态）也照单收下
         elif isinstance(doc, dict):
-            raw_entries = doc.get("entries", [])
+            # v1.10.5 修复（P0 数据丢失）：必须区分「entries 键**不存在**」与「entries 是空列表」。
+            # 旧写法 doc.get("entries", []) 把两者都压成 []，后果是：
+            #   库里已有 N 条经验 → 导入一个**别的 schema** 的 JSON（顶层只有
+            #   {"kb_version":2,"note":"..."}，无 entries）→ raw_entries 静默为 []
+            #   → replace 模式把整库替换成空 → 返回 {"ok":true,"count":0}、rc=0、
+            #     无 stderr 告警、无 .corrupt 备份 → **整个经验库不可逆丢失**。
+            # 实证：本技能自己导出的是 {"entries":[...]}；{"entries":[]} 是合法的空库快照，
+            # 而「键缺失」是**另一回事**——它通常意味着文件根本不是本技能的导出物
+            # （如第三方工具的基线文件），此时执行 replace 几乎必然是误操作。
+            # 故此处显式拒绝并点名顶层键，不替使用者猜。
+            if "entries" not in doc:
+                _keys = sorted(str(k) for k in doc)[:20]
+                print(json.dumps({
+                    "ok": False,
+                    "error": "导入文件顶层缺少 entries 字段，无法按本技能的知识库格式导入。"
+                              "请确认这是本技能导出的 JSON（含 entries 数组）。",
+                    "top_level_keys": _keys,
+                    "hint": "若确为合法的空库快照，请显式写成 {\"entries\": []} 再导入；"
+                            "本技能不会把「字段缺失」当作「空库」执行 replace。",
+                }, ensure_ascii=False))
+                return
+            raw_entries = doc["entries"]
         else:
             print(json.dumps({"ok": False, "error": "JSON 顶层须为对象或条目列表",
                               "actual": type(doc).__name__}, ensure_ascii=False))
@@ -956,6 +1083,23 @@ def cmd_import(args):
     if args.mode == "replace":
         # replace 也要剔除 _provided：它是导入期的内部凭据，不得落进正式库
         clean = [{k: v for k, v in e.items() if k != "_provided"} for e in imported]
+        # v1.10.5 修复（P0 数据丢失·第二道闸）：即便 entries 键**存在**，空导入
+        # 也不得清空一个非空库，除非显式 --force。
+        # 覆盖的场景：CSV 只有表头（DictReader 产出零行 → imported=[]）、
+        # 或 JSON 写的是 {"entries": []}。这些形态在 replace 下同样是「静默清空整库」。
+        # 单靠 ok:false 无法表达，因为导入本身「成功」了——成功地把库清空。
+        if not clean and not getattr(args, "force", False):
+            _cur = load_kb()
+            if _cur["entries"]:
+                print(json.dumps({
+                    "ok": False,
+                    "error": "导入内容为 0 条，拒绝用空导入 replace 掉现有 %d 条经验"
+                              "（该操作不可逆）。" % len(_cur["entries"]),
+                    "current_entries": len(_cur["entries"]),
+                    "imported_entries": 0,
+                    "hint": "确认要清空请加 --force；或改用 --mode merge 只并入不删除。",
+                }, ensure_ascii=False))
+                return
         kb = {"entries": clean, "version": 2, "last_maintained": now_iso()}
         save_kb(kb)
         _r = {"ok": True, "mode": "replace", "count": len(clean)}
@@ -1064,6 +1208,7 @@ def cmd_preflight(args):
         return
     n = args.n  # 显式 0 = 空集（v1.9.3；负数已由 nonneg_int 挡住）
     recorded = 0
+    _pf_note = ""  # 仅在「看似定向检索、实则未计命中」时给出说明（v1.10.7）
     if args.keywords:
         # 相关性门槛只作用于原始匹配度 score_match，不作用于衰减后的乘积：
         # 年龄只应影响排序，不应让一条「确实相关但很老」的经验被静默剔除。
@@ -1080,8 +1225,24 @@ def cmd_preflight(args):
         candidates = [e for _, _, e in picked]
         raws = {e["id"]: raw for _, raw, e in picked}
         # --keywords 是针对当前任务的具体检索：命中要计数，闭环才闭合
-        if not args.no_record:
+        #
+        # v1.10.7 修复（功能性缺陷 · 绕过「浏览不计命中」铁律）：
+        # 旧写法只要 `not args.no_record` 就无条件 bump_hits。而 `--min-score` 默认为 0.2，
+        # 但**允许显式传 0 或负数** —— 此时上面 `raw >= args.min_score` 对**零相关性**条目
+        # 也成立，于是「无过滤浏览」被当成了「定向检索」：零相关的条目照样 hit_count +1。
+        # 实测 `preflight --keywords "zzzz qqqq" --min-score 0` → 三条完全不相关的经验
+        # score 全为 0.0 却全部入选，hit_count 由 [0,0,0] 变 [1,1,1]、recorded_hits: 3。
+        # 后果是双重的：① 命中信号被注水；② prune 用 hit_count 判「低命中过时」，
+        # 被浏览顶上去的条目就再也过不了过时判定。
+        # 修法与 cmd_query 收在**同一口径**：`counted = min_score > 0`（同一铁律两处实现，
+        # 此前只有 query 侧守住了，preflight 漏网）。
+        _counted = bool(args.min_score) and args.min_score > 0
+        if not args.no_record and _counted:
             recorded = bump_hits(candidates)
+        elif not args.no_record:
+            # 未构成定向检索：如实说明「本轮未计入命中」，而不是静默计了/静默没计。
+            _pf_note = ("本次 min-score=%s 未构成定向检索，**未计入命中**"
+                        "（浏览不计命中）" % args.min_score)
     elif args.task_type:
         candidates = [e for e in entries if e.get("error_type") == args.task_type]
         candidates.sort(key=lambda e: e.get("hit_count", 0) * decay_weight(e, now), reverse=True)
@@ -1113,6 +1274,11 @@ def cmd_preflight(args):
     if not (args.keywords or args.task_type):
         out["note"] = ("未指定 --keywords/--task-type：这是历史排行榜浏览，"
                        "不计入 hit_count；要记录检索请用 --keywords 或 --task-type 精确定向。")
+    elif _pf_note:
+        # v1.10.7：min-score 未构成定向检索时，把「本轮未计命中」**说出来**。
+        # 与上面那条 note 同为「静默改口径」的解药——不给提示，使用者会以为
+        # 自己做了定向检索、命中数理应增长，从此对 hit_count 完全失去信任。
+        out["note"] = _pf_note
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
@@ -1172,6 +1338,9 @@ def main():
     p_import = sub.add_parser("import", help="从 JSON/CSV 导入知识库")
     p_import.add_argument("--file", required=True, help="导入文件路径")
     p_import.add_argument("--mode", default="merge", choices=["merge", "replace"], help="merge 合并去重 / replace 整体替换")
+    # v1.10.5 新增：replace 模式清空非空库时的显式确认开关（不可逆操作的唯一放行口）。
+    p_import.add_argument("--force", action="store_true",
+                          help="replace 模式下，确认用空导入清空现有知识库（不可逆）")
 
     args = parser.parse_args()
     # 子命令分派表（2026-10-13 重构）：新增命令只在此登记一处。
