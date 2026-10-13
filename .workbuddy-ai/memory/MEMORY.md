@@ -4,7 +4,7 @@
 
 ## 项目定位
 `auto-error-recovery` —— WorkBuddy/Craft 技能包（错误捕获 → 根因归因 → 经验库 → 交付前自检 → 定期回顾）。
-- **当前版本 `1.10.3`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **495/495**。
+- **当前版本 `1.10.4`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **496/496**。
 - 交付包 `Desktop/auto-error-recovery/auto-error-recovery/`（20 文件）；市场包 = 14 文件最小集。
 - 镜像 `~/.workbuddy-ai/skills/auto-error-recovery/`，改动后必须 `diff -r --brief` = IDENTICAL。
 
@@ -29,7 +29,7 @@
 ## 硬约束（任何改动都不得违反）
 1. **版本号正常递增**（minor=新功能 / patch=修缺陷）；SSOT = `SKILL.md` frontmatter。⚠️ 作为**数值**的 `1.0`（如 `decay_weight` 回落值）**不是版本号**；历史标记（「v1.0.0 修复（M-4）」）也不得改。
    - 升版：`python -B _non_release/_bump.py --to <ver> --baseline <n> [--breakdown "…"]`（**两阶段**：预检不过则**零写入**；幂等 + 命中数校验）。⚠️ **拒绝同版本**，续跑用 `--from-version/--from-baseline`。
-2. **断言套件 495/495**（`python test/run_all.py`）必须全绿。
+2. **断言套件 496/496**（`python test/run_all.py`）必须全绿。
 3. 行为变更必须**双向锁死**（注入缺陷→转红）+ **反向证明**（还原后逐字节一致）。⚠️ 反向证明必须真的跑。
 4. **行尾**：CRLF = `test/run_all.py` / `SKILL.md` / `RELEASE.md`；LF = 其余。新增文件登记进 `_verify_zip.py` 的 `_EOL_EXPECT`。⚠️ 给 LF 文件追加**必须 `newline=""`**。
 5. **`#18` 是文档漂移元断言**：只校验总数一致；增删断言后须同步 4 处文档（同步前 `#18` 必红，设计如此）。
@@ -38,7 +38,7 @@
 
 ## 关键资产：套件是「契约锁」而非「测试」
 判据锁**实现形态本身**（非行为）→ **任何行为变更 = 改契约，不是重构**。完整清单以 `test/run_all.py` 为权威；按族速查：
-`reg#4`｜`15c`｜`16v/y/z/aa`｜`19c/i/j/k`｜`20l`｜`21f`｜`22c/d/f`｜`23`｜`32d`｜`37a–f`｜`39a–d`｜`42c/d/f`｜`43a–h`｜`44a–h`｜`45a–e`｜`46a–c`｜`47a–h`｜`48a–d`｜`49a/b`｜`50a–c`｜`51a–f`｜`52a–h`｜`53a–g`｜`54a–h`｜`55a–f`｜`56a–g`｜`57a–d`｜`58a`
+`reg#4`｜`15c`｜`16v/y/z/aa`｜`19c/i/j/k`｜`20l`｜`21f`｜`22c/d/f`｜`23`｜`32d`｜`37a–f`｜`39a–d`｜`42c/d/f`｜`43a–h`｜`44a–h`｜`45a–e`｜`46a–c`｜`47a–h`｜`48a–d`｜`49a/b`｜`50a–c`｜`51a–f`｜`52a–h`｜`53a–g`｜`54a–h`｜`55a–f`｜`56a–g`｜`57a–d`｜`58a`｜`59a`
 
 > 五条元结构：**`20l`** 禁 `threading`；**`47h`/`39b`/`39c`** 结构锁（判据只许 `common.py` 一份）；**`51e`** 保留侧反向锁；**`52d`/`53g`** 交叉一致性锁（只锁「多处一致」，不锁「哪侧值对」）；**`55c`/`55f`** 普查自身的元守卫。
 
@@ -87,8 +87,9 @@
 ## 上架打包规范（官方权威，勿再猜）
 **唯一强制文件 = `SKILL.md`**（frontmatter 含 `name`/`description`；`name` hyphen-case；`description` 不含尖括号；`version` 须 SemVer 三段式）。
 **⚠️ 市场包 = 严格最小集（14 文件）**：仅 `SKILL.md` + `references/` + `scripts/` + `templates/`。工程文件不进包（`CHANGELOG.md`/`RELEASE.md`/`LICENSE.txt`/`test/*.py`，登记在 `_pack_skill.py` 的 `SOURCE_ONLY`）→ **`SKILL.md` 必须自包含**。不需要 icon / `plugin.json` / `requirements.txt`（零第三方依赖）。
-**常驻工具（项目根，不入包）**：`_pack_skill.py`、`_verify_zip.py`（**25 项**合规）、`_non_release/{_pack_dist,_bump}.py`。**上架前必做**：`python _pack_skill.py` → `python _verify_zip.py`（须 25/25）。
-**当前产物**：`auto-error-recovery.zip`（14 条目 / 196276 B / MD5 `2b340c2aafa4bab65ebda1653f42e017` / `1.10.3`）。dist：`dist/auto-error-recovery-1.10.3.zip`（20 文件 / sha256 `965a4b218dfc71b8`）。
+**常驻工具（项目根，不入包）**：`_pack_skill.py`、`_verify_zip.py`（**25 项**合规）、`_non_release/{_pack_dist,_bump}.py`。
+**验证装置**（`_non_release/`）：`_diff_check.py`（差分 —— 基线**自动取 dist 里低于当前版本的最高版本**，`--baseline <ver>` 可覆盖）、`_scan59a.py`（59a 原型）、`_refactor_revproof.py`、`_run_59a_proof.py`。**上架前必做**：`python _pack_skill.py` → `python _verify_zip.py`（须 25/25）。
+**当前产物**：`auto-error-recovery.zip`（14 条目 / 196360 B / MD5 `f2eb568c5efe616bf87d6ecd3f68abc3` / `1.10.4`）。dist：`dist/auto-error-recovery-1.10.4.zip`（20 文件 / sha256 `87e1573f7b386596`）。
 ⚠️ **`_verify_zip.py` 的官方校验器候选路径**（2026-10-13 修）：原**只写 1 条**（`AppData\Local\Programs\WorkBuddyAI`），
 本机应用实际在 `C:\Program Files\WorkBuddyAI` → 恒 FAIL（24/25）。现按「`WORKBUDDY_HOME` 环境变量 > 常见安装根」展开候选。
 **教训：注释里声明「按候选列表探测」不等于列表真的有内容 —— 声明的意图要与实现一致。**
@@ -104,8 +105,10 @@
 **P1-1~P3-1｜P4-1（`_bump.py` 两阶段 + 续跑）｜A-1（下游八条实锤复核）｜A-2（修 BOM 读路径 + 报告点名去重，v1.10.1）｜v1.10.2 版本号梳理 + `58a` 均已完成** ✅ —— **路线图可做项已全部闭环**，**仅剩 L-1 跨平台实测**（环境受限：本机 Windows only）。
 **v1.10.3 纯重构（行为零变更，基线仍 495）**：三处形态级重复收敛（`sys.path` 守卫 7→1 / `--since` 过滤 3→1 / 分派链 32 分支→3 张表）+ 5 处死导入清除。
 验证 = **41 条 CLI 差分逐字节一致** + **495/495** + **3 处注入反向证明**。常驻装置：`_non_release/_diff_check.py`（差分）、`_refactor_revproof.py`（注入）。
-⚠️ **待办（本轮列出、未做）**：给 `sibling_module` 加**结构锁**（`59a` 元守卫：全库不得再有**函数内**裸 `sys.path.insert`，
-模块级守卫因 `common` 尚未可导入而豁免）—— 需基线 495→496 + 4 处文档同步。
+**v1.10.4 给新出口配锁（基线 495 → 496）**：`59a` 元守卫 —— 全库**函数内**裸 `sys.path.insert` 须走 `common.sibling_module`
+（模块级放行：脚本顶部守卫必须在 `import common` 之前执行）；含**防「半装饰性断言」**的正向命中要求（AST 匹配式失效即转红）。
+反向证明：注入第 8 处裸 insert → `495/496` + `[FAIL] 59a`；还原 → `496/496`。附带修 3 处 E303 3 连空行（原已存在）。
+**同时完成 git 化**（首次提交 `a648369` + v1.10.4 提交 `87fb45e`）与**差分装置基线改造**（固定快照 → dist 发布包）。
 逐版本细节见 `CHANGELOG.md`；断言轨迹：`276 → … → 490 → 494 → 495`。
 
 ## 反证纪律
@@ -122,6 +125,15 @@
 - **写「全库搜索」类脚本第一件事是排除脚本自身**（**已复发 5 次**）——用 **AST**：`if os.path.abspath(p) == os.path.abspath(__file__): continue`。
 - **`py_compile.compile` 把 .pyc 写进 `<scripts>/__pycache__`**（`PYTHONDONTWRITEBYTECODE` 无效）；已把 `cfile` 指向套件临时目录（断言 `23`）。
 - **临时区残留**：套件与压测收尾走 `test/_cleanup.py`（`rmtree_named`），删不掉**逐项点名**但不改退出码。
+
+## 版本控制（2026-10-13 起 · git 化）
+仓库根 `C:\Users\steven\Desktop\auto-error-recovery` 已是 git 仓库（首次提交 `a648369`）。
+- ⚠️ **`.gitattributes` 设 `* -text` 是必须的**：本机全局 `core.autocrlf=true`，
+  不加它 checkout 会把 LF 改成 CRLF，**破坏行尾硬约定**（`_verify_zip.py` 会校验）。
+  另设仓库级 `core.autocrlf=false`。
+- `.gitignore` 排除 `dist/`、`*.zip`、`__pycache__/`、`*.pyc`、`_refactor_bak/`；
+  **刻意不排除 `.workbuddy-ai/`**（项目资产，用户裁决）。
+- **回滚基准从此是 git**（此前靠手工 `cp -r` 快照 —— 一次 SIGTERM 就残留过注入）。
 
 ## 工作流约定
 - 报告类产出写在**项目根**，**不入交付包**。
