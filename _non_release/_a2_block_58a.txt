@@ -1,0 +1,41 @@
+        # 58a【版本一致性 · 元断言】全库「当前版本」的各处声明必须**都等于 SSOT**
+        # （`SKILL.md` frontmatter 的 `version`）。
+        #
+        # 来源：2026-10-10 版本号梳理 —— 发现 6 处「现状表述」硬编码着 `1.0.0`，而当前版本
+        # 早已是 `1.10.1`（`RELEASE.md` 顶部声明 1.10.1、技能信息表却写 1.0.0，**同文件自相矛盾**）。
+        # 根因：`_bump.py` 的锚点集**不含**这些位置 → 每次升版都漏掉它们，且**套件里根本没有
+        # 任何版本一致性判据**，于是无人发现。
+        # 本断言把「版本载体集合」**硬写**在测试里：任一载体与 SSOT 不一致即转红。
+        # （已把 `RELEASE.md` 的「版本号」单元补进 `_bump.py`；其余 5 处改成**版本无关**表述。）
+        def _rd58(_p):
+            with open(_p, encoding="utf-8") as _f:
+                return _f.read()
+
+        def _ver58(_p, _pat):
+            _m = re.search(_pat, _rd58(_p), re.M)
+            return _m.group(1) if _m else None
+
+        _skill_md = os.path.join(SKILL_DIR, "SKILL.md")
+        _rel_md = os.path.join(SKILL_DIR, "RELEASE.md")
+        _cl_md = os.path.join(SKILL_DIR, "CHANGELOG.md")
+        _vn_md = os.path.join(SKILL_DIR, "references", "version_notes.md")
+        _ssot58 = _ver58(_skill_md, r"^version:\s*([0-9.]+)\s*$")
+        _car58 = {
+            "SKILL.md 正文版本行": _ver58(_skill_md, r"> \*\*版本 ([0-9.]+)（正式发布版）\*\*"),
+            "SKILL.md 当前为": _ver58(_skill_md, r"当前为 \*\*`([0-9.]+)`\*\*。"),
+            "RELEASE.md 版本行": _ver58(_rel_md, r"> \*\*版本 `([0-9.]+)`（正式发布版）\*\*"),
+            "RELEASE.md 版本号单元": _ver58(_rel_md,
+                                       r"\| \*\*版本号\*\* \| `([0-9.]+)`（正式发布版） \|"),
+            "CHANGELOG 索引首行": _ver58(_cl_md, r"\[v([0-9.]+)\]\(#v[0-9]+\) \|"),
+            "version_notes 正式发布版": _ver58(_vn_md, r"正式发布版 `([0-9.]+)`"),
+        }
+        for _fn58 in sorted(os.listdir(SCRIPTS)):
+            if _fn58.endswith(".py"):
+                _v58 = _ver58(os.path.join(SCRIPTS, _fn58),
+                              r"auto-error-recovery ([0-9.]+) · ")
+                if _v58 is not None:
+                    _car58["scripts/" + _fn58] = _v58
+        _bad58 = {k: v for k, v in _car58.items() if v != _ssot58}
+        check("58a every current-version carrier equals the SSOT (SKILL.md frontmatter)",
+              bool(_ssot58) and not _bad58,
+              f"ssot={_ssot58} mismatch={_bad58}")

@@ -1,0 +1,117 @@
+=== v1.9.10（写侧脏记录类级普查）反向证明：8 变异 × 全套件 ===
+
+########## M71 ##########
+MUTATED M71 :: _ts_ok 回裸取 → 55d 应转红（5 个命令裸栈）
+  file=auto-error-recovery\scripts\error_logger.py
+  before=d8a8615e188e417cc508fc6c907c41e2
+  after =0dff005920032f81a4ef3fdb9a668d45
+  expect red: 55d
+[FAIL] 55a 5 dirty log scenes x 8 write commands: no crash, stdout is JSON with ok -- ['all-dirty-fields/archive 裸栈']
+[FAIL] 55d commands taking a time filter survive a dirty timestamp (5 lit) -- ['archive', 'purge', 'query', 'stats', 'metrics']
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["error_logger.py:182 (ts or '').strip()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 479/483 checks passed ====（266.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=d8a8615e188e417cc508fc6c907c41e2
+
+########## M72 ##########
+MUTATED M72 :: guardrails --accept 的 fingerprint 回裸取 → 55e 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=a78ab38d2c53c98404cb1b849a0483f8
+  after =7ec0cbe4c000c9065baae249fa58bf33
+  expect red: 55e
+[FAIL] 55e guardrails --accept survives a dirty fingerprint (reaches the samples line) -- fp="{'k': 1}" rc=1 out=
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["self_review.py:696 (r.get('fingerprint') or '').strip()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 480/483 checks passed ====（264.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=a78ab38d2c53c98404cb1b849a0483f8
+
+########## M73 ##########
+MUTATED M73 :: reflection_quality 回裸取 → 55f 应转红（规则 A）
+  file=auto-error-recovery\scripts\common.py
+  before=1e56a18912441a3df4a87d271fab6c8c
+  after =783a4afe2cf74b3a372c1bae3e10b364
+  expect red: 55f
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["common.py:57 (text or '').strip()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（272.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=1e56a18912441a3df4a87d271fab6c8c
+
+########## M74 ##########
+MUTATED M74 :: _tokenize_cached 回裸取 → 55f 应转红（规则 A）
+  file=auto-error-recovery\scripts\common.py
+  before=1e56a18912441a3df4a87d271fab6c8c
+  after =506dabb40abff828fceb2dd19f16535f
+  expect red: 55f
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["common.py:203 (text or '').lower()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（267.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=1e56a18912441a3df4a87d271fab6c8c
+
+########## M75 ##########
+MUTATED M75 :: safe_package_name 回 (name or "") → 55f 应转红（规则 A）
+  file=auto-error-recovery\scripts\common.py
+  before=1e56a18912441a3df4a87d271fab6c8c
+  after =a8198b30da01e4ac22290db00708a764
+  expect red: 55f
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["common.py:1353 (name or '').strip()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（274.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=1e56a18912441a3df4a87d271fab6c8c
+
+########## M76 ##########
+MUTATED M76 :: reverse_lock 回裸取 → 55f 应转红（规则 A）
+  file=auto-error-recovery\scripts\self_review.py
+  before=a78ab38d2c53c98404cb1b849a0483f8
+  after =1177300b2c9141c7aba82a229baba75f
+  expect red: 55f
+[FAIL] 55f no raw record field is used with a string method without as_str -- ["self_review.py:671 (reverse_lock or '').strip()"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（275.8s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=a78ab38d2c53c98404cb1b849a0483f8
+
+########## M77 ##########
+MUTATED M77 :: read_records 去掉非对象行过滤 → 55a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=1e56a18912441a3df4a87d271fab6c8c
+  after =eb9a77422ebe43a90419b6fc39ad0331
+  expect red: 55a
+RESTORED auto-error-recovery\scripts\common.py md5=1e56a18912441a3df4a87d271fab6c8c
+
+########## M78 ##########
+MUTATED M78 :: 全字段脏现场的 id 改成非目标值 → 55c 应转红
+  file=auto-error-recovery\test\run_all.py
+  before=6f8791687ba5cac3d7f2b9019c9010be
+  after =9d0a579318bacdb807073552dde0852b
+  expect red: 55c
+[FAIL] 55c the census really covers 'the record named by the command is itself dirty' -- id='not_e55' named=[('resolve', '--id', 'e55', '--resolution', 'r55', '--success', 'true', '--evidence', 'tests green'), ('delete', '--id', 'e55', '--yes')]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（278.9s，346 次子进程调用）
+RESTORED auto-error-recovery\test\run_all.py md5=6f8791687ba5cac3d7f2b9019c9010be
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py            1e56a18912441a3df4a87d271fab6c8c OK
+auto-error-recovery/scripts/error_logger.py      d8a8615e188e417cc508fc6c907c41e2 OK
+auto-error-recovery/scripts/self_review.py       a78ab38d2c53c98404cb1b849a0483f8 OK
+auto-error-recovery/test/run_all.py              6f8791687ba5cac3d7f2b9019c9010be OK
+>>> 全部还原：✅
+
+########## M79（替代被弃用的 M77）##########
+MUTATED M79 :: _find_duplicate 对 message 用裸下标 → 55a 应转红（missing-fields 现场）
+  file=auto-error-recovery\scripts\error_logger.py
+  before=d8a8615e188e417cc508fc6c907c41e2
+  after =8ec5a8827ad494e28dbd2e31ff8fd3bf
+  expect red: 55a
+[FAIL] 55a 5 dirty log scenes x 8 write commands: no crash, stdout is JSON with ok -- ['missing-fields/log 裸栈']
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=477 actual=483
+==== 481/483 checks passed ====（275.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=d8a8615e188e417cc508fc6c907c41e2
+
+=== 说明：M77 为何被弃用 ===
+M77（去掉 read_records 的非对象行过滤）**爆炸半径无界** —— 它动的是**单一读出口**，
+于是不仅 5 个命令崩，套件**自身的夹具机制**也崩，套件两次在断言中途抛异常、整个中断
+（连汇总行都不打印），读数完全不可用：
+  · 第一次中断于 run_all.py:3555  any(r.get("id") ... for r in _after30)  ← 列表含非 dict
+  · 第二次中断于 run_all.py:5277  [l for l in _f ...]                    ← 套件夹具读到非 UTF-8
+按「变异必须只破坏它那一点」，换成外科式的 M79。
+顺带修掉套件自身那 2 处弱点（3555 / 3701 对读出口元素裸调 .get()）——
+**套件必须能「报告」失败，而不是「中断」**。

@@ -1,0 +1,24 @@
+=== M7/M8 反向证明（轮转点名）===
+
+########## M7 ##########
+MUTATED M7 :: 轮转删除失败改回静默 → 43g 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=6cbf8b8bc9a1b4e8a72ec8bdaad571e9
+  after =e9bdc287ea780cd106540e5f9e797d8a
+  expect red: 43g
+[FAIL] 43g report rotation NAMES the files it could not delete -- removed=['2026-01-02-weekly.md'] kept=2 failed=[]
+==== 412/414 checks passed ====（107.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=6cbf8b8bc9a1b4e8a72ec8bdaad571e9
+
+########## M8 ##########
+MUTATED M8 :: 无论成败都塞进 failed → 43h 应转红（干净时不得出键）
+  file=auto-error-recovery\scripts\self_review.py
+  before=6cbf8b8bc9a1b4e8a72ec8bdaad571e9
+  after =3dc4e5ab372f8c0c1d6c632956850fca
+  expect red: 43h
+[FAIL] 43h rotation reports no failure when every delete succeeds (silence means clean) -- removed=['2026-01-01-weekly.md'] kept=1 failed=['2026-01-01-weekly.md']
+==== 412/414 checks passed ====（109.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=6cbf8b8bc9a1b4e8a72ec8bdaad571e9
+
+=== 还原校验 ===
+self_review.py 6cbf8b8bc9a1b4e8a72ec8bdaad571e9 OK

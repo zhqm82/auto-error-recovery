@@ -1,0 +1,100 @@
+=== v1.9.5 反向证明：9 变异 × 全套件 ===
+
+########## M32 ##########
+MUTATED M32 :: stats 摘掉 read_failure 接线 → 48a 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=f0c8c7e0d7a9166b819eb2a0d5fd827e
+  after =d932a2d6f446e7355c501936f52aeb40
+  expect red: 48a
+[FAIL] 48a every read-only inspection exit names an unreadable log (registry non-empty) -- ['error_logger.py stats -> 未点名']
+==== 445/447 checks passed ====（124.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=f0c8c7e0d7a9166b819eb2a0d5fd827e
+
+########## M33 ##########
+MUTATED M33 :: read_failure_note 无条件出键 → 48b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =82517b63461f3f01fa9a9a065c2010cf
+  expect red: 48b
+[FAIL] 48d a clean log leaves no read-failure stamp in any report body -- ['干净 json 正文仍出键']
+==== 444/447 checks passed ====（128.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M34 ##########
+MUTATED M34 :: 正文摘掉 read_failure → 48c 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=7f92c414bcb75ae70357e6a9b3f56c49
+  after =53e826a2755b01aef247b1aaf8d50d23
+  expect red: 48c
+[FAIL] 48c the delivered report BODY self-reports an unreadable log (md/html/json) -- ['md 正文未自证', 'html 正文未自证', 'json 正文未自证']
+==== 445/447 checks passed ====（125.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=7f92c414bcb75ae70357e6a9b3f56c49
+
+########## M35 ##########
+MUTATED M35 :: md 正文无条件盖章 → 48d 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=7f92c414bcb75ae70357e6a9b3f56c49
+  after =ec61f6481674a6a17e9b35c3f5a8492c
+  expect red: 48d
+[FAIL] 48d a clean log leaves no read-failure stamp in any report body -- ['干净 md 正文仍盖章']
+==== 445/447 checks passed ====（127.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=7f92c414bcb75ae70357e6a9b3f56c49
+
+########## M36 ##########
+MUTATED M36 :: 留证追加回到静默 → 49a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =1b01c16376ed6337bd1f19635519f389
+  expect red: 49a
+[FAIL] 49a a failed evidence append is NAMED on stderr (never silent) -- rc=1 stderr='Traceback (most recent call last):\n  File "C:\\Users\\steven\\Desktop\\auto-error-recovery\\auto-error-recovery\\scripts\\commo'
+==== 445/447 checks passed ====（125.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M37 ##########
+MUTATED M37 :: 无条件报留证失败 → 49b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =7f24597dae25a0157d019a9ab1359c0a
+  expect red: 49b
+[FAIL] 49b a healthy sidecar emits no warning and really records the bad line -- stderr='[aer] 坏行留证失败 MUTANT M37\n' sidecar='{ another bad line for 49b\n'
+==== 445/447 checks passed ====（128.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M38 ##########
+MUTATED M38 :: tokenize 摘掉委托 → 50a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =4d13951e5823b01a1dacfb234a61eaf2
+  expect red: 50a
+[FAIL] 50a both tokenize entries return an EMPTY set for every non-string shape -- ['tokenize(123) -> AttributeError', 'tokenize(12.5) -> AttributeError', 'tokenize(True) -> AttributeError']
+==== 442/447 checks passed ====（127.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M39 ##########
+MUTATED M39 :: tokenize_for_match 再抄一份守卫 → 50b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =6b9f4484a4ae896d489bbd2d6c117c0a
+  expect red: 50b
+[FAIL] 50b the non-string guard lives in _text_or_empty ONLY (delegation, not a 2nd copy) -- isinstance 计数={'_text_or_empty': 1, 'tokenize': 0, 'tokenize_for_match': 1}（期望 _text_or_empty=1，另两个=0）
+==== 445/447 checks passed ====（121.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M40 ##########
+MUTATED M40 :: tokenize 一律返回空集 → 50c 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =a20d3579f5981bf28093aefa544e3d61
+  expect red: 50c
+==== FAIL：1/1 轮违反不变式 ====
+[FAIL] 50c tokenization still works for real strings (no over-tightening) -- alpha=set() zh=set() syn=set() none=set()
+==== 406/447 checks passed ====（116.9s，346 次子进程调用）
+==== FAIL：1/1 轮违反不变式 ====
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py            ed5f15078459a3bf9cea7963239b9e44 OK
+auto-error-recovery/scripts/error_logger.py      f0c8c7e0d7a9166b819eb2a0d5fd827e OK
+auto-error-recovery/scripts/self_review.py       7f92c414bcb75ae70357e6a9b3f56c49 OK
+auto-error-recovery/test/run_all.py              00fd16e1f4bcbd8e8ead7177b1dd5ffb OK
+>>> 全部还原：✅

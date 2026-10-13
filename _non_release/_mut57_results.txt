@@ -1,0 +1,54 @@
+=== A-2 反向证明：4 变异（M88–M91）===
+
+########## M88 ##########
+MUTATED M88 :: scripts/common.py
+  file=C:\Users\steven\Desktop\auto-error-recovery\auto-error-recovery\scripts/common.py
+  before=678004d06bf215a8896d44a5c468a516
+  after =a2e0dbe28d788db23fdb8729bd4a7ca4
+  expect red: 57b+57d
+[FAIL] 57b a BOM-prefixed errors.jsonl keeps its first record (not quarantined) -- total=1 corrupt=['errors.jsonl.corrupt-lines']
+[FAIL] 57d no file-read decode uses bare utf-8 (all go through FILE_TEXT_ENCODING) -- ["common.py:1033 raw.decode('utf-8')"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=490 actual=494
+==== 491/494 checks passed ====（279.4s，346 次子进程调用）
+RESTORED scripts/common.py md5=678004d06bf215a8896d44a5c468a516
+
+########## M89 ##########
+MUTATED M89 :: scripts/knowledge_base.py
+  file=C:\Users\steven\Desktop\auto-error-recovery\auto-error-recovery\scripts/knowledge_base.py
+  before=3356f9818cec9a1f0e83d2183d5ac3c8
+  after =2f50f3c8f8c2f15957756953d8e9b08b
+  expect red: 57a+57d
+[FAIL] 57a a BOM-prefixed knowledge base stays readable (not silently emptied) -- entries=0 corrupt=['knowledge_base.json.corrupt']
+[FAIL] 57d no file-read decode uses bare utf-8 (all go through FILE_TEXT_ENCODING) -- ["knowledge_base.py:128 f.read().decode('utf-8', errors='replace')"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=490 actual=494
+==== 491/494 checks passed ====（277.1s，346 次子进程调用）
+RESTORED scripts/knowledge_base.py md5=3356f9818cec9a1f0e83d2183d5ac3c8
+
+########## M90 ##########
+MUTATED M90 :: scripts/self_review.py
+  file=C:\Users\steven\Desktop\auto-error-recovery\auto-error-recovery\scripts/self_review.py
+  before=a57c4e797949204c50a2065e67bf2e81
+  after =13aa9ac1e892fa694266091e50566b73
+  expect red: 57c
+[FAIL] 57c the read-failure notice appears exactly once in every report format -- occurrences={'md': 2, 'html': 1, 'json': 1}
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=490 actual=494
+==== 492/494 checks passed ====（283.0s，346 次子进程调用）
+RESTORED scripts/self_review.py md5=a57c4e797949204c50a2065e67bf2e81
+
+########## M91 ##########
+MUTATED M91 :: scripts/error_analyzer.py
+  file=C:\Users\steven\Desktop\auto-error-recovery\auto-error-recovery\scripts/error_analyzer.py
+  before=905b8f9038444ff7bb453af9f8d66f27
+  after =b77be711bb6fa632af9d6911a3cb414b
+  expect red: 57d（仅）
+[FAIL] 57d no file-read decode uses bare utf-8 (all go through FILE_TEXT_ENCODING) -- ["error_analyzer.py:236 b''.decode('utf-8')"]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=490 actual=494
+==== 492/494 checks passed ====（276.9s，346 次子进程调用）
+RESTORED scripts/error_analyzer.py md5=905b8f9038444ff7bb453af9f8d66f27
+
+=== 还原校验 ===
+  auto-error-recovery/scripts/common.py                678004d06bf215a8896d44a5c468a516
+  auto-error-recovery/scripts/knowledge_base.py        3356f9818cec9a1f0e83d2183d5ac3c8
+  auto-error-recovery/scripts/self_review.py           a57c4e797949204c50a2065e67bf2e81
+  auto-error-recovery/scripts/error_analyzer.py        905b8f9038444ff7bb453af9f8d66f27
+  auto-error-recovery/test/run_all.py                  af6b396932eedbd1b317544b661c3c41

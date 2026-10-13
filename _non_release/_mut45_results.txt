@@ -1,0 +1,72 @@
+=== v1.9.3 反向证明：「显式 0 被当缺省」族，6 变异 × 全套件 ===
+
+########## M15 ##########
+MUTATED M15 :: hotspots 恢复 `or 5` → 45a 与 45e 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7856e27af3ddc2394386c83fe32b3355
+  after =d03704a919e4d939cd789506d24ea90b
+  expect red: 45a/45e
+[FAIL] 45a explicit 0 returns an EMPTY list on every capped command -- ['error_logger.py --top -> rc=0 n=1（控制组 1）']
+[FAIL] 45e no `args.X or <number>` fallback left (explicit 0 must survive) -- ['error_logger.py:641 args.top or 5']
+==== 424/427 checks passed ====（122.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7856e27af3ddc2394386c83fe32b3355
+
+########## M16 ##########
+MUTATED M16 :: kb query 恢复 `or 3` → 45a 与 45e 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=cfc15d683a74cbce25814a6a5d2442e9
+  after =8ee5e17c29eade59d5a1e4dd65f016fb
+  expect red: 45a/45e
+[FAIL] 45a explicit 0 returns an EMPTY list on every capped command -- ['knowledge_base.py --top -> rc=0 n=1（控制组 1）']
+[FAIL] 45e no `args.X or <number>` fallback left (explicit 0 must survive) -- ['knowledge_base.py:519 args.top or 3']
+==== 424/427 checks passed ====（120.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=cfc15d683a74cbce25814a6a5d2442e9
+
+########## M17 ##########
+MUTATED M17 :: load_errors 的 `0` 跳过过滤 → 45b 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=69dddb721c0c7953a120bea7b64c5251
+  after =4a09e67f98850fe0889c3da30278aebb
+  expect red: 45b
+[FAIL] 45b --days 0 is self-consistent (payload says 0 and really returns 0) -- ['--days 0 -> total=3（零天窗口应为 0 条）']
+==== 425/427 checks passed ====（115.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=69dddb721c0c7953a120bea7b64c5251
+
+########## M18 ##########
+MUTATED M18 :: 去掉负数校验 → 45c 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=b6c8bd93671aef91729ee4c59ee3a01e
+  after =61ed650f03e8881181ccef3336c31f50
+  expect red: 45c
+[FAIL] 45c negative values are rejected at the argparse boundary (rc=2) -- ['knowledge_base.py query -> rc=0（应为 2）', 'knowledge_base.py top -> rc=0（应为 2）', 'error_logger.py hotspots -> rc=0（应为 2）']
+==== 425/427 checks passed ====（115.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=b6c8bd93671aef91729ee4c59ee3a01e
+
+########## M19 ##########
+MUTATED M19 :: kb top 默认改成 0 → 45d 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=cfc15d683a74cbce25814a6a5d2442e9
+  after =16ae8d439254061960b8875313f451eb
+  expect red: 45d
+[FAIL] 45a explicit 0 returns an EMPTY list on every capped command -- ['knowledge_base.py 控制组为空（夹具未覆盖该路径）']
+[FAIL] 45d omitting the flag still yields the documented default -- ['knowledge_base.py 默认 -> 0（应为 3）']
+==== 424/427 checks passed ====（116.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=cfc15d683a74cbce25814a6a5d2442e9
+
+########## M20 ##########
+MUTATED M20 :: 重新引入 `or 30` → 45e 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=69dddb721c0c7953a120bea7b64c5251
+  after =a3eeda72b5091b3ad61d9ef00b3f1a8f
+  expect red: 45e
+[FAIL] 45e no `args.X or <number>` fallback left (explicit 0 must survive) -- ['self_review.py:1160 args.days or 30']
+==== 425/427 checks passed ====（115.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=69dddb721c0c7953a120bea7b64c5251
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py              b6c8bd93671aef91729ee4c59ee3a01e OK
+auto-error-recovery/scripts/error_logger.py        7856e27af3ddc2394386c83fe32b3355 OK
+auto-error-recovery/scripts/knowledge_base.py      cfc15d683a74cbce25814a6a5d2442e9 OK
+auto-error-recovery/scripts/self_review.py         69dddb721c0c7953a120bea7b64c5251 OK
+auto-error-recovery/test/run_all.py                2bf7352ece14cdbc72a400c865a69285 OK
+>>> 全部还原：✅

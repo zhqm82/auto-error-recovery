@@ -1,0 +1,95 @@
+        # 57a-57d【v1.10.1 · A-2】BOM 读路径（单一出口）+ 报告点名不重复。
+        #
+        # 来源：A-1 复核下游 v1.7.8 八条实锤时，在本仓库**实证复现**两条真缺陷：
+        #   ① BOM 使读路径失明（对方 F2 的**实质**，机制不同）：`utf-8` 不剥 BOM →
+        #      `json.loads` 见到首字符 `\ufeff` 直接抛 → 「知识库整库不可见 / 日志首行被隔离」；
+        #   ② md 报告正文把读失败点名**拼两遍**（对方 F8 的**变体**）。
+        _d57 = os.path.join(TMP, "a257")
+        os.makedirs(os.path.join(_d57, "reports"), exist_ok=True)
+        _env57 = dict(os.environ, AER_DATA_DIR=_d57, PYTHONDONTWRITEBYTECODE="1")
+
+        def _cli57(script, *a):
+            return subprocess.run([PY, "-S", os.path.join(SCRIPTS, script)] + list(a),
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", env=_env57, timeout=90)
+
+        def _corrupt57():
+            return sorted(f for f in os.listdir(_d57) if "corrupt" in f)
+
+        # 57a【正向锁】BOM 的 knowledge_base.json 必须**读得出**（不再静默变 0 条）。
+        _kb57 = {"version": 2, "last_maintained": "", "entries": [
+            {"id": "k57", "error_type": "code_error", "pattern": "boom57",
+             "fix": "restart", "status": "active", "hits": 1,
+             "created_at": "2026-10-01T00:00:00+08:00", "reflection": "r"}]}
+        with open(os.path.join(_d57, "knowledge_base.json"), "wb") as _f:
+            _f.write(b"\xef\xbb\xbf")
+            _f.write(json.dumps(_kb57, ensure_ascii=False).encode("utf-8"))
+        _j57a = _json(_cli57("knowledge_base.py", "list"))
+        _n57a = len(_j57a.get("entries") or [])
+        check("57a a BOM-prefixed knowledge base stays readable (not silently emptied)",
+              _n57a == 1 and not _corrupt57(),
+              f"entries={_n57a} corrupt={_corrupt57()}")
+
+        # 57b【正向锁】BOM 的 errors.jsonl **首行不得被隔离**（两条都要在）。
+        os.remove(os.path.join(_d57, "knowledge_base.json"))
+        _rec57 = [
+            {"kind": "error", "type": "code_error", "message": "first57",
+             "severity": "high", "status": "open", "root_cause": "carelessness",
+             "id": "e57a", "timestamp": "2026-10-01T00:00:00+08:00"},
+            {"kind": "error", "type": "code_error", "message": "second57",
+             "severity": "high", "status": "open", "root_cause": "carelessness",
+             "id": "e57b", "timestamp": "2026-10-02T00:00:00+08:00"},
+        ]
+        with open(os.path.join(_d57, "errors.jsonl"), "wb") as _f:
+            _f.write(b"\xef\xbb\xbf")
+            _f.write("".join(json.dumps(x, ensure_ascii=False) + "\n"
+                             for x in _rec57).encode("utf-8"))
+        _j57b = _json(_cli57("error_logger.py", "stats"))
+        check("57b a BOM-prefixed errors.jsonl keeps its first record (not quarantined)",
+              _j57b.get("total") == 2 and not _corrupt57(),
+              f"total={_j57b.get('total')} corrupt={_corrupt57()}")
+
+        # 57c【正向锁】报告三格式正文里，读失败点名句**只出现一次**。
+        # 旧实现 md 同时拼「本地自拟句」与 `read_error_hint`（后者已含同一句）→ 印两遍；
+        # html/json 各只取一处，故只有 md 重复。三格式都要恰好 1 次。
+        os.remove(os.path.join(_d57, "errors.jsonl"))
+        os.makedirs(os.path.join(_d57, "errors.jsonl"), exist_ok=True)  # 目录 = 读不了
+        _dup57 = {}
+        for _fmt57 in ("md", "html", "json"):
+            _out57 = os.path.join(_d57, "r57." + _fmt57)
+            _cli57("self_review.py", "report", "--format", _fmt57, "--output", _out57)
+            try:
+                with open(_out57, encoding="utf-8") as _f:
+                    _dup57[_fmt57] = _f.read().count("不代表没有记录")
+            except OSError:
+                _dup57[_fmt57] = -1
+        check("57c the read-failure notice appears exactly once in every report format",
+              all(_dup57.get(_f57) == 1 for _f57 in ("md", "html", "json")),
+              f"occurrences={_dup57}")
+
+        # 57d【元守卫】全库**读文件字节做解析**处不得再用裸 `utf-8`（必须走单一出口
+        # `FILE_TEXT_ENCODING`）。唯一豁免：`sanitize_unencodable` 的**编码往返**
+        # （`X.encode(...).decode(...)`）—— 它不是在读文件。
+        # ⚠️ 本元守卫自身必须先被证明会红（注入一处 `decode("utf-8")` → 转红）。
+        _bad57d = []
+        for _fn57d in sorted(os.listdir(SCRIPTS)):
+            if not _fn57d.endswith(".py"):
+                continue
+            with open(os.path.join(SCRIPTS, _fn57d), encoding="utf-8") as _f:
+                _t57d = ast.parse(_f.read())
+            for _n57d in ast.walk(_t57d):
+                if not (isinstance(_n57d, ast.Call)
+                        and isinstance(_n57d.func, ast.Attribute)
+                        and _n57d.func.attr == "decode"):
+                    continue
+                _recv57d = _n57d.func.value
+                if (isinstance(_recv57d, ast.Call)
+                        and isinstance(_recv57d.func, ast.Attribute)
+                        and _recv57d.func.attr == "encode"):
+                    continue  # 编码往返，非读文件
+                _arg57d = _n57d.args[0] if _n57d.args else None
+                if not (isinstance(_arg57d, ast.Name) and _arg57d.id == "FILE_TEXT_ENCODING"):
+                    _bad57d.append("%s:%d %s" % (_fn57d, _n57d.lineno,
+                                                 ast.unparse(_n57d)[:48]))
+        check("57d no file-read decode uses bare utf-8 (all go through FILE_TEXT_ENCODING)",
+              not _bad57d, str(_bad57d[:4]))

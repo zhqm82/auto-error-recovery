@@ -1,0 +1,6 @@
+# 本项目对行尾有**硬约定**（SKILL.md / RELEASE.md / test/run_all.py 为 CRLF，其余为 LF），
+# 且 `_verify_zip.py` 的合规项会校验它。故**禁止 git 做任何行尾转换**：
+# 存储与检出都保持字节原样。
+# ⚠️ 必要性已实测：本机全局 `core.autocrlf=true` —— 不加本条，checkout 时
+#    会把 LF 文件改成 CRLF，行尾约定当场破裂（且 `git diff` 会显示「整个文件都改了」）。
+* -text

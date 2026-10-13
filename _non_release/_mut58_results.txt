@@ -1,0 +1,21 @@
+=== 58a 加固的反向证明（M92）+ 还原后全绿 ===
+
+########## M92（删掉 5 个脚本的版本号）##########
+MUTATED M92 :: 删掉 5 个脚本 docstring 里的版本号
+  auto_fix.py            before=2c1b4fee after=17db9ea7
+  error_analyzer.py      before=44c7964f after=14bd6310
+  error_logger.py        before=db981580 after=db80fbf0
+  knowledge_base.py      before=8c883f3f after=97e4f925
+  self_review.py         before=f7916ed8 after=902f47e9
+  expect red: 58a（script_carriers < 5）
+[FAIL] 58a every current-version carrier equals the SSOT (SKILL.md frontmatter) -- ssot=1.10.2 mismatch={} script_carriers=0
+==== 494/495 checks passed ====（275.8s，346 次子进程调用）
+RESTORED；md5：
+  auto_fix.py            2c1b4fee2d9065412fa9fd67827702f2
+  error_analyzer.py      44c7964fb78c4d1624b55b50e7ff33a7
+  error_logger.py        db981580f77adc275721006d77ddc4c3
+  knowledge_base.py      8c883f3f4de703999cb7a9487fd22c07
+  self_review.py         f7916ed8952aaa5666a158a63816ccea
+
+=== 还原后全绿复核 ===
+==== 495/495 checks passed ====（272.7s，346 次子进程调用）

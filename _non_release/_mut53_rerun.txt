@@ -1,0 +1,15 @@
+=== v1.9.8 返工后重跑 M56（外科式变异）===
+
+MUTATED M56 :: 无条件报 lock_timeout → 53c 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =b66cfbfc990dd8659bba2731ae7a3f42
+  expect red: 53c
+[FAIL] 53a guardrails --days 0 reports period_days=0 (explicit 0 survives) -- period_days=None (want 0)
+[FAIL] 53c no lock_timeout when the lock is free (silence means ok) -- rc=2 ok=False type=lock_timeout
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 451/469 checks passed ====（222.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+=== 还原校验 ===
+358512ed465c2d9c91f95597e801eec2

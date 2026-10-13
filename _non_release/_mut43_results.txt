@@ -1,0 +1,67 @@
+=== v1.9.1 反向证明：6 个变异 × 全套件 ===
+
+########## M1 ##########
+MUTATED M1 :: 去掉 release 的重试循环 → 43a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=581632e8e5b8b89a69d91db361a283dc
+  after =f3b741b2b9d8169ed535879287bee921
+  expect red: 43a
+[FAIL] 43a release retries while another process briefly holds the lock (no orphan) -- holding='HOLDING' returned=False exists=True
+==== 410/412 checks passed ====（110.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=581632e8e5b8b89a69d91db361a283dc
+
+########## M2 ##########
+MUTATED M2 :: 去掉 pid 比对 → 43b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=581632e8e5b8b89a69d91db361a283dc
+  after =e19d7ce04ff5f614f283985471544b4a
+  expect red: 43b
+[FAIL] 43b release never deletes a lock owned by another process -- returned=True exists=False
+==== 410/412 checks passed ====（110.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=581632e8e5b8b89a69d91db361a283dc
+
+########## M3 ##########
+MUTATED M3 :: 去掉目录可写性探测 → 43d 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=581632e8e5b8b89a69d91db361a283dc
+  after =048c6d1d8dd1e88b38894450f0a8cc01
+  expect red: 43d
+[FAIL] 43d an unwritable data dir still fails FAST (not degraded to waiting timeout) -- out='ACQUIRE_LockTimeout elapsed=10.004706'
+==== 410/412 checks passed ====（120.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=581632e8e5b8b89a69d91db361a283dc
+
+########## M4 ##########
+MUTATED M4 :: 回到「PermissionError 无条件判死」→ 43c 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=581632e8e5b8b89a69d91db361a283dc
+  after =6c6f562a7c441361321a3409eebec18a
+  expect red: 43c
+[FAIL] 43c a single transient PermissionError is retried, not treated as fatal -- out='ACQUIRE_LockTimeout injected=1' err=''
+==== 410/412 checks passed ====（109.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=581632e8e5b8b89a69d91db361a283dc
+
+########## M5 ##########
+MUTATED M5 :: release 内联裸 os.remove → 43e 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=581632e8e5b8b89a69d91db361a283dc
+  after =4cfc8e0652f128076aca0a1f874640b1
+  expect red: 43e
+[FAIL] 43e file_lock.release delegates to _release_lock_file (no inline os.remove) -- body='\n        """释放本实例持有的锁。\n\n        以 self.held 为准，而不是全局计数——计数只回答「有没有人持锁」，\n        回答不了「这个实例是否有权释放」。未持锁的实例调用本方法一律安全空操作：\n    '
+==== 410/412 checks passed ====（105.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=581632e8e5b8b89a69d91db361a283dc
+
+########## M6 ##########
+MUTATED M6 :: 测试侧收尾改回静默 → 43f 应转红
+  file=auto-error-recovery\test\stress_concurrency.py
+  before=3a44e11251ad2407efedd6a6a96678f3
+  after =3999fc2440f05ed5f37b7d96424d93cf
+  expect red: 43f
+[FAIL] 43f test-side cleanup never swallows failures (no rmtree ignore_errors) -- ['stress_concurrency.py:484']
+==== 410/412 checks passed ====（110.4s，346 次子进程调用）
+RESTORED auto-error-recovery\test\stress_concurrency.py md5=3a44e11251ad2407efedd6a6a96678f3
+
+=== 还原后 md5 校验 ===
+auto-error-recovery/scripts/common.py                581632e8e5b8b89a69d91db361a283dc OK
+auto-error-recovery/test/run_all.py                  734d82eb243ef8405c9bb23d69b231e4 OK
+auto-error-recovery/test/stress_concurrency.py       3a44e11251ad2407efedd6a6a96678f3 OK
+>>> 全部还原：✅ 是

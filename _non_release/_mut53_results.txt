@@ -1,0 +1,82 @@
+=== v1.9.8（self_review.py 逐行精读）反向证明：7 变异 × 全套件 ===
+
+########## M55 ##########
+MUTATED M55 :: 去掉 LockTimeout 兜底 → 53b 应转红（裸栈）
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =5433852d64a3aabd35df15ff11976b4b
+  expect red: 53b
+[FAIL] 53b self_review names a lock timeout as JSON (no bare traceback) -- rc=1 type=None stdout=0B
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 467/469 checks passed ====（206.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M56 ##########
+MUTATED M56 :: 无条件报 lock_timeout → 53c 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =006c818230e91a2554fd0f9b3d8186a4
+  expect red: 53c
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M57 ##########
+MUTATED M57 :: 恢复 `getattr(...) or 30` → 53a + 45e 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =03a00a13fead338e20b58f5f9f166338
+  expect red: 53a/45e
+[FAIL] 53a guardrails --days 0 reports period_days=0 (explicit 0 survives) -- period_days=30 (want 0)
+[FAIL] 45e no `args.X or <number>` / `getattr(args, ...) or <number>` fallback left -- ['self_review.py:740 getattr(args, ...) or 30']
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 466/469 checks passed ====（207.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M58 ##########
+MUTATED M58 :: `kept` 漏算 unreadable → 53d 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =cc220212c64df9b7cd5c5e3cae2e3191
+  expect red: 53d
+[FAIL] 53d rotated.kept equals what is actually on disk (unreadable included) -- kept=2 on_disk=3 unreadable=['2026-01-05-weekly.md（不是普通文件）']
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 467/469 checks passed ====（201.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M59 ##########
+MUTATED M59 :: `kept` 不减已删 → 53e 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =daea721cf8eaf572a05e9e467748ad8b
+  expect red: 53e
+[FAIL] 53d rotated.kept equals what is actually on disk (unreadable included) -- kept=6 on_disk=3 unreadable=['2026-01-05-weekly.md（不是普通文件）']
+[FAIL] 53e kept stays correct when nothing is unreadable (no over-correction) -- kept=5 removed=3 (want 3) unreadable=None
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 466/469 checks passed ====（217.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M60 ##########
+MUTATED M60 :: `--keep` 回到 type=int → 53f 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =01062c901eb11d5337ac0da894014a96
+  expect red: 53f
+[FAIL] 53f report --keep rejects negatives at the argparse boundary -- rc=0 type=None
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 467/469 checks passed ====（225.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+########## M61 ##########
+MUTATED M61 :: _kb_summary 零样本回 0.0 → 53g 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=358512ed465c2d9c91f95597e801eec2
+  after =76008a4a6941b0dc651eed1dfc551c23
+  expect red: 53g
+[FAIL] 53g all three success-rate outlets agree (one semantics, one answer) -- top={'kb_0001': None, 'kb_0002': None} stats=None kb_summary=0.0
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=462 actual=469
+==== 467/469 checks passed ====（196.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=358512ed465c2d9c91f95597e801eec2
+
+=== 还原校验 ===
+auto-error-recovery/scripts/self_review.py       358512ed465c2d9c91f95597e801eec2 OK
+auto-error-recovery/test/run_all.py              a3bd5fd0f3cc45b82616007d98577b74 OK
+>>> 全部还原：✅

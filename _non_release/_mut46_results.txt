@@ -1,0 +1,36 @@
+=== v1.9.3 第二轮反向证明：3 变异 × 全套件 ===
+
+########## M21 ##########
+MUTATED M21 :: read_records 回到静默吞掉 → 46a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=00a5e5addb7a88218d09cbeb406f2199
+  after =09acc625279c475239a27cce9cfa349d
+  expect red: 46a
+[FAIL] 46a an unreadable log is NAMED on stderr (not silently empty) -- ['error_logger.py stats -> 未点名', 'error_logger.py query -> 未点名', 'self_review.py report -> 未点名']
+==== 428/430 checks passed ====（119.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=00a5e5addb7a88218d09cbeb406f2199
+
+########## M22 ##########
+MUTATED M22 :: read_failure_note 无条件出键 → 46b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=00a5e5addb7a88218d09cbeb406f2199
+  after =bd55aac7056f6f99a3750bd664a5791c
+  expect red: 46b
+[FAIL] 46b a readable log emits NO read-failure warning (silence means clean) -- stderr='' note={'records_unreadable': '', 'read_error': '', 'read_error_hint': '错误日志读取失败，本次结果里的「0 条」**不代表没有记录**，而是读不到。请检查该路径是否可读后重试。'}
+==== 428/430 checks passed ====（122.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=00a5e5addb7a88218d09cbeb406f2199
+
+########## M23 ##########
+MUTATED M23 :: 从 SKILL.md 删掉 .aer.lock 声明 → 46c 应转红
+  file=auto-error-recovery\SKILL.md
+  before=c99a84a2849a80c54ac003b65ae0faff
+  after =dd2baec025077d3235f59bab5dacce69
+  expect red: 46c
+==== 429/430 checks passed ====（122.5s，346 次子进程调用）
+RESTORED auto-error-recovery\SKILL.md md5=c99a84a2849a80c54ac003b65ae0faff
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py            00a5e5addb7a88218d09cbeb406f2199 OK
+auto-error-recovery/SKILL.md                     c99a84a2849a80c54ac003b65ae0faff OK
+auto-error-recovery/test/run_all.py              4ff3836e7de3dbcc1e7123cffdc214f3 OK
+>>> 全部还原：✅

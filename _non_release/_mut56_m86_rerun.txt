@@ -1,0 +1,20 @@
+=== M86 返工后重跑（两道闸门一起拆）===
+MUTATED M86 :: 两道闸门一起拆 → 裸 reclaim 也照删 → 56c 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=96641121dfa4cb5ec67ca93ad4a67780
+  after =572ad571dd1e950b808ad3c79fb66856
+  expect red: 56c
+[FAIL] 56c both gates hold: inventory-only by default, --yes needs a category, and a category alone only previews -- removed=[] changed=False yes=usage_error cat_preview=False cat_removed=[]
+[FAIL] 56f a fresh .tmp is deferred (named, not deleted); the old one is reclaimed -- deferred=['knowledge_base.json.tmp'] removed=[] fresh_exists=True
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 487/490 checks passed ====（258.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=96641121dfa4cb5ec67ca93ad4a67780
+
+=== 还原后全绿复核 ===
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 489/490 checks passed ====（257.9s，346 次子进程调用）
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py          eaaef34e34b60790024dac8e776b6ce1 OK
+auto-error-recovery/scripts/error_logger.py    96641121dfa4cb5ec67ca93ad4a67780 OK
+auto-error-recovery/test/run_all.py            9d4dafc53828e5d69500e7b471009786 OK

@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""
+错误分析器 v0.2.0 - 对错误信息进行分类、提取关键信息，并给出初步修复策略建议。
+用法:
+  python error_analyzer.py analyze --message "<error msg>" [--tool <tool>] [--output json|text]
+  python error_analyzer.py classify --message "<error msg>"
+"""
+import argparse
+import json
+import re
+
+
+# 常见错误模式与修复策略（内置基础规则，知识库补充更具体的方案）
+ERROR_PATTERNS = [
+    {
+        "regex": r"(?i)(permission denied|access denied|EPERM|EACCES|PermissionError|权限不足|没有权限|拒绝访问)",
+        "category": "permission",
+        "strategy": "检查文件/目录权限；尝试以管理员身份运行；修改目标路径为用户可写目录；确认文件未被其他进程占用。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(file not found|no such file|ENOENT|FileNotFoundError|找不到文件|系统找不到指定的文件)",
+        "category": "missing_file",
+        "strategy": "确认文件路径是否正确（注意相对路径基准）；检查文件是否存在；必要时先创建目录或下载依赖文件。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(command not found|不是内部或外部命令|'[^']+' 不是|is not recognized)",
+        "category": "missing_command",
+        "strategy": "确认命令是否已安装并在 PATH 中；使用完整路径；检查拼写；必要时安装缺失工具。",
+        "auto_fixable": False,
+    },
+    {
+        "regex": r"(?i)(ModuleNotFoundError|ImportError|No module named|找不到模块)",
+        "category": "missing_module",
+        "strategy": "安装缺失的 Python 包（pip install <module>）；检查虚拟环境是否激活；确认包名拼写。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(SyntaxError|IndentationError|语法错误|invalid syntax)",
+        "category": "syntax",
+        "strategy": "检查报错行及附近的语法：括号匹配、引号闭合、缩进一致性、冒号遗漏、逗号缺失。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(TypeError|KeyError|IndexError|ValueError|AttributeError|NameError)",
+        "category": "runtime",
+        "strategy": "检查变量类型与预期是否一致；确认字典键/列表索引存在；对象是否拥有被调用的属性；变量是否已定义。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(timeout|timed out|ETIMEDOUT|连接超时|请求超时)",
+        "category": "timeout",
+        "strategy": "增加超时时间；检查网络连接；确认目标服务是否可用；考虑重试机制（指数退避）。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(connection refused|ConnectionResetError|连接被重置|无法连接)",
+        "category": "connection",
+        "strategy": "确认目标服务/端口是否启动；检查防火墙；验证 URL/地址；网络是否可达。",
+        "auto_fixable": False,
+    },
+    {
+        "regex": r"(?i)(JSONDecodeError|json\.decoder|Expecting value|无效的 JSON)",
+        "category": "json_parse",
+        "strategy": "检查 JSON 格式：引号是否配对、逗号是否正确、是否有尾随逗号；确认输入不是空或 HTML 错误页。",
+        "auto_fixable": True,
+    },
+    {
+        # v1.7.0：原正则含裸 (?i)gbk|utf-8，任何提到 "utf-8" 的消息（例如 JSON 解析报错里
+        # 常带的 "Ensure encoding='utf-8'"）都会被误判为编码问题。改为要求 codec 上下文。
+        "regex": r"(?i)(Unicode(?:En|De)codeError|codec can't (?:encode|decode)|illegal multibyte|编码错误|编解码失败)",
+        "category": "encoding",
+        "strategy": "显式指定 encoding='utf-8'；设置环境变量 PYTHONIOENCODING=utf-8；避免在 Windows 控制台输出非 ASCII 字符。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(disk full|No space left|磁盘已满|存储空间不足)",
+        "category": "disk_full",
+        "strategy": "清理临时文件和缓存；删除不必要的大文件；确认目标磁盘有足够空间。",
+        "auto_fixable": False,
+    },
+    {
+        "regex": r"(?i)(exit code [1-9]|exited with code|返回非零|非零退出码)",
+        "category": "nonzero_exit",
+        "strategy": "查看命令的完整 stderr 输出；确认参数正确性；检查依赖和环境变量；逐步调试。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(RecursionError|递归深度|maximum recursion depth)",
+        "category": "runtime",
+        "strategy": "检查递归终止条件是否正确；增加 sys.setrecursionlimit；考虑改用迭代实现。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(MemoryError|内存不足|out of memory|Killed)",
+        "category": "runtime",
+        "strategy": "检查是否有内存泄漏（大列表/字典未释放）；使用生成器替代列表；分批处理大数据。",
+        "auto_fixable": False,
+    },
+    {
+        "regex": r"(?i)(ZeroDivisionError|除零|division by zero)",
+        "category": "runtime",
+        "strategy": "检查除数是否可能为0，添加零值判断或默认值。",
+        "auto_fixable": True,
+    },
+    {
+        "regex": r"(?i)(FileExistsError|文件已存在|already exists)",
+        "category": "file_exists",
+        "strategy": "检查文件是否已存在；使用 exist_ok=True 或先删除再创建；确认是否需要覆盖。",
+        "auto_fixable": True,
+    },
+]
+
+
+def classify_error(message):
+    """对错误信息进行分类，返回按『特异度』降序排列的模式列表。
+
+    v1.7.0：此前直接按 ERROR_PATTERNS 的书写顺序返回，primary=matches[0] 实际由
+    「该条规则恰好写在第几行」决定，属隐性顺序依赖——调整列表顺序就会静默改变分类结果。
+    现改以正则长度作为特异度代理（更长的模式通常更具体），并保证结果稳定可预期。
+    """
+    matches = [p for p in ERROR_PATTERNS if re.search(p["regex"], message)]
+    matches.sort(key=lambda p: len(p["regex"]), reverse=True)
+    return matches
+
+
+def extract_key_info(message):
+    """从错误信息中提取关键信息。"""
+    info = {}
+    file_match = re.search(r"([A-Za-z]:[\\/][^\s:]+\.\w+|/[^\s:]+\.\w+)", message)
+    if file_match:
+        info["file"] = file_match.group(1)
+    line_match = re.search(r"line\s+(\d+)|第\s*(\d+)\s*行|行\s*(\d+)", message, re.IGNORECASE)
+    if line_match:
+        # 防御：匹配成功但所有捕获组均为 falsy 时（如含可选空组），
+        # 裸 next(gen) 会抛 StopIteration；用带默认值的写法安全降级。
+        line_val = next((g for g in line_match.groups() if g), None)
+        if line_val:
+            info["line"] = line_val
+    mod_match = re.search(r"No module named ['\"]([^'\"]+)['\"]|ModuleNotFoundError: No module named ['\"]([^'\"]+)['\"]", message)
+    if mod_match:
+        mod_val = next((g for g in mod_match.groups() if g), None)
+        if mod_val:
+            info["missing_module"] = mod_val
+    code_match = re.search(r"\b(E(?!rror\b)[A-Z]{2,})\b|(?:error|exit code)\s*(\d+)", message, re.IGNORECASE)
+    if code_match:
+        info["error_code"] = next((g for g in code_match.groups() if g), None)
+    return info
+
+
+def infer_root_cause(category, key_info, message):
+    """根据错误类别和信息推断根因分类。"""
+    msg_lower = message.lower()
+    # 知识过时：错误信息中包含废弃/不再支持等关键词
+    if any(k in msg_lower for k in ["deprecated", "deprecation", "已废弃", "不再支持", "removed", "obsolete", "no longer"]):
+        return "outdated_knowledge"
+    # 环境类
+    if category in ("permission", "disk_full", "connection", "timeout", "missing_command"):
+        return "environment"
+    # 缺失依赖：可能是知识缺口（不知道需要装）或环境问题
+    if category == "missing_module":
+        return "knowledge_gap"
+    # 语法/编码/JSON解析：通常是粗心
+    if category in ("syntax", "encoding", "json_parse"):
+        return "carelessness"
+    # 运行时错误：区分简单拼写 vs 复杂逻辑
+    if category == "runtime":
+        if any(k in msg_lower for k in ["nameerror", "attributeerror", "keyerror"]):
+            return "carelessness"
+        return "knowledge_gap"
+    # 文件已存在：通常是流程缺陷（未检查就创建）
+    if category == "file_exists":
+        return "process_flaw"
+    # 文件缺失：可能是粗心（路径错）或流程缺陷（忘了创建）
+    if category == "missing_file":
+        if "no such file" in msg_lower or "找不到" in message or "filenotfound" in msg_lower:
+            return "carelessness"
+        return "process_flaw"
+    # 非零退出：需要上下文，默认流程缺陷
+    if category == "nonzero_exit":
+        return "process_flaw"
+    return "unclassified"
+
+
+def generate_reflection(category, root_cause, key_info):
+    """生成反思提示，引导深层思考为什么会犯错。"""
+    templates = {
+        "knowledge_gap": "对该领域知识不足，需要补充学习：{topic}。下次遇到类似问题应先查证再动手。",
+        "process_flaw": "执行流程存在漏洞：遗漏了{step}步骤。应建立检查清单，确保每步完成后再进入下一步。",
+        "carelessness": "粗心导致的低级错误：{detail}。应在执行前复核参数、路径和拼写，交付前走自检清单。",
+        "environment": "环境依赖问题：{detail}。应在任务开始前确认环境状态，或在方案中包含环境检查步骤。",
+        "outdated_knowledge": "使用了过时的知识：{detail}。应定期更新知识，优先查阅最新官方文档。",
+        "user_feedback": "用户反馈指出了问题：{detail}。应认真理解用户意图，在交付前确认是否符合预期。",
+    }
+    template = templates.get(root_cause, "需要进一步分析错误根因，避免重复发生。")
+    detail = key_info.get("missing_module") or key_info.get("file") or key_info.get("error_code") or category
+    return template.format(topic=detail, step=detail, detail=detail)
+
+
+def cmd_analyze(args):
+    message = args.message
+    patterns = classify_error(message)
+    key_info = extract_key_info(message)
+
+    if patterns:
+        primary = patterns[0]
+        category = primary["category"]
+        auto_fixable = primary["auto_fixable"]
+        root_cause = infer_root_cause(primary["category"], key_info, message)
+        reflection = generate_reflection(primary["category"], root_cause, key_info)
+        strategy = primary["strategy"]
+        all_matches = [p["category"] for p in patterns]
+        suggestion = _build_suggestion(primary, key_info, args.tool)
+    else:
+        # 未匹配到已知模式时，仍检查是否为知识过时
+        category = "unknown"
+        auto_fixable = False
+        all_matches = []
+        fallback_root = infer_root_cause("unknown", key_info, message)
+        if fallback_root == "outdated_knowledge":
+            root_cause = "outdated_knowledge"
+            reflection = generate_reflection("unknown", root_cause, key_info)
+            strategy = "检测到可能使用了过时的知识或API。建议查阅最新官方文档，确认当前推荐的做法。"
+            suggestion = "优先查阅最新官方文档，确认该API/方法是否已废弃，替换为当前推荐方案。"
+        else:
+            root_cause = "unclassified"
+            reflection = "未匹配到已知错误模式，需要人工分析根因。建议记录完整上下文以便后续归类。"
+            strategy = "未匹配到已知错误模式。建议：1) 仔细阅读完整错误信息；2) 搜索关键错误词；3) 逐步缩小复现范围；4) 记录该错误以便后续积累经验。"
+            suggestion = "通用排查：检查输入参数、环境依赖、路径配置，并将此错误记录到知识库以便后续参考。"
+
+    result = {
+        "ok": True,
+        "category": category,
+        "auto_fixable": auto_fixable,
+        "root_cause": root_cause,
+        "reflection": reflection,
+        "strategy": strategy,
+        "all_matches": all_matches,
+        "key_info": key_info,
+        "suggestion": suggestion,
+    }
+
+    if args.output == "text":
+        print(f"错误类别: {result['category']}")
+        print(f"根因分类: {result['root_cause']}")
+        print(f"可自动修复: {'是' if result['auto_fixable'] else '否'}")
+        print(f"关键信息: {json.dumps(key_info, ensure_ascii=False)}")
+        print(f"修复策略: {result['strategy']}")
+        print(f"建议: {result['suggestion']}")
+        print(f"反思提示: {result['reflection']}")
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _build_suggestion(pattern, key_info, tool):
+    """根据错误类别和关键信息生成具体建议。"""
+    cat = pattern["category"]
+    if cat == "missing_module" and "missing_module" in key_info:
+        return f"尝试运行: pip install {key_info['missing_module']}，然后重试。"
+    if cat == "missing_file" and "file" in key_info:
+        return f"确认文件 {key_info['file']} 是否存在，路径是否相对于正确的工作目录。"
+    if cat == "permission":
+        return "尝试更换输出目录到用户主目录下，或以管理员权限重新运行。"
+    if cat == "encoding":
+        return "在文件操作中显式指定 encoding='utf-8'，或设置环境变量 PYTHONIOENCODING=utf-8。"
+    if cat == "timeout":
+        return "增加超时参数，或添加重试逻辑（最多3次，指数退避）。"
+    return pattern["strategy"]
+
+
+def cmd_classify(args):
+    patterns = classify_error(args.message)
+    if patterns:
+        print(json.dumps({
+            "ok": True,
+            "categories": [p["category"] for p in patterns],
+            "primary": patterns[0]["category"],
+        }, ensure_ascii=False))
+    else:
+        print(json.dumps({"ok": True, "categories": [], "primary": "unknown"}, ensure_ascii=False))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="错误分析器")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_analyze = sub.add_parser("analyze", help="分析错误并给出修复建议")
+    p_analyze.add_argument("--message", required=True, help="错误信息")
+    p_analyze.add_argument("--tool", default="", help="涉及的工具")
+    p_analyze.add_argument("--output", choices=["json", "text"], default="json")
+
+    p_classify = sub.add_parser("classify", help="仅分类错误")
+    p_classify.add_argument("--message", required=True, help="错误信息")
+
+    args = parser.parse_args()
+    if args.command == "analyze":
+        cmd_analyze(args)
+    elif args.command == "classify":
+        cmd_classify(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,86 @@
+=== v1.9.7（knowledge_base.py 逐行精读）反向证明：7 变异 × 全套件 ===
+
+########## M48 ##########
+MUTATED M48 :: import merge 不传 include_stale → 52a 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =610093935ff7ff0fb36d4cf1cdbd4f42
+  expect red: 52a
+[FAIL] 52a import merge merges into a STALE entry instead of duplicating it -- added=1 merged=0 total=2 (want 0/1/1)
+[FAIL] 52b import merge still merges into an ACTIVE entry (no behaviour change) -- added=0 merged=1 total=3 (want 0/1/2)
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 459/462 checks passed ====（159.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M49 ##########
+MUTATED M49 :: _success_rate 零样本回 0.0 → 52c/52d 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =0ac5294f160bdf9adc45497d1896ac38
+  expect red: 52c/52d
+[FAIL] 52c zero-sample success_rate is None with sample_size=0 (not a fake 0.0) -- kb_0002={'id': 'kb_0002', 'success_rate': 0.0, 'sample_size': 0, 'success_count': 0, 'fail_count': 0, 'hits': 0, 'pattern': 'yyq beta stonebridge', 'fix': 'fixtwo beta'}
+[FAIL] 52d stats and top agree on the zero-sample verdict (one semantics, one answer) -- stats=None top=0.0
+[FAIL] 52e sampled entry keeps its real rate; zero-sample stays None (distinguishable) -- kb_0002={'id': 'kb_0002', 'success_rate': 0.0, 'sample_size': 3, 'success_count': 0, 'fail_count': 3, 'hits': 0, 'pattern': 'yyq beta stonebridge', 'fix': 'fixtwo beta'} kb_0003={'id': 'kb_0003', 'success_rate': 0.0, 'sample_size': 0, 'success_count': 0, 'fail_count': 0, 'hits': 0, 'pattern': 'xxq gamma riverbridge', 'fix': 'fixthree gamma'}
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 458/462 checks passed ====（158.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M50 ##########
+MUTATED M50 :: cmd_stats 零样本回 0.0 → 52d 应转红（两处不一致）
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =3206abb57da477889a65c35018ebeb5a
+  expect red: 52d
+[FAIL] 52d stats and top agree on the zero-sample verdict (one semantics, one answer) -- stats=0.0 top=None
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 460/462 checks passed ====（146.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M51 ##########
+MUTATED M51 :: _success_rate 一律 None → 52e 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =fe7797f06b5fce5afad41335620b3617
+  expect red: 52e
+[FAIL] 52e sampled entry keeps its real rate; zero-sample stays None (distinguishable) -- kb_0002={'id': 'kb_0002', 'success_rate': None, 'sample_size': 3, 'success_count': 0, 'fail_count': 3, 'hits': 0, 'pattern': 'yyq beta stonebridge', 'fix': 'fixtwo beta'} kb_0003={'id': 'kb_0003', 'success_rate': None, 'sample_size': 0, 'success_count': 0, 'fail_count': 0, 'hits': 0, 'pattern': 'xxq gamma riverbridge', 'fix': 'fixthree gamma'}
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 459/462 checks passed ====（151.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M52 ##########
+MUTATED M52 :: --min-hits 回到 type=int → 52f 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =1049fffcec0f555b7bf6460c763e5f46
+  expect red: 52f
+[FAIL] 52f prune --min-hits rejects negatives at the argparse boundary -- rc=0 stdout=80B type=None
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 460/462 checks passed ====（166.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M53 ##########
+MUTATED M53 :: consult 回到静默 → 52g 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =bf6bd99fe5ee3291da839db8f5df07ca
+  expect red: 52g
+[FAIL] 52g consult names it when the hit-count write never confirms -- tips=1 stderr=''
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 460/462 checks passed ====（166.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+########## M54 ##########
+MUTATED M54 :: 无条件点名 → 52h 应转红
+  file=auto-error-recovery\scripts\knowledge_base.py
+  before=41f926fa89b976ef85f6e0a051a2f259
+  after =67603c22054e5f9f6d3bb3e6f3209fcc
+  expect red: 52h
+[FAIL] 52h consult is silent when the write confirms normally -- stderr='[aer] 命中计数落盘未确认：MUTANT M54\n'
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=454 actual=462
+==== 460/462 checks passed ====（175.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\knowledge_base.py md5=41f926fa89b976ef85f6e0a051a2f259
+
+=== 还原校验 ===
+auto-error-recovery/scripts/knowledge_base.py    41f926fa89b976ef85f6e0a051a2f259 OK
+auto-error-recovery/test/run_all.py              df21a2cd744934eb218f79cccdb0e7de OK
+>>> 全部还原：✅

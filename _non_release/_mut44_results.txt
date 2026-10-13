@@ -1,0 +1,72 @@
+=== v1.9.2 审计修复反向证明：6 变异 × 全套件 ===
+
+########## M9 ##########
+MUTATED M9 :: 去掉 tokenize 的非字符串守卫 → 44a 与 44c 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=f786b568be381837a8cb2fdd51e6253d
+  after =ebef5dc2db2e4c26ca9b2748bb9e6a45
+  expect red: 44a/44c
+[FAIL] 44a tokenize returns an EMPTY set for every non-string shape -- ['123 -> AttributeError', '12.5 -> AttributeError', 'True -> AttributeError']
+[FAIL] 44c log still records when an existing record has a non-string message -- ['123 -> rc=1', '12.5 -> rc=1', 'True -> rc=1']
+[FAIL] 44h the commands NOT covered by the 32d sweep survive a dirty record -- ['error_logger.py log']
+==== 418/422 checks passed ====（102.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=f786b568be381837a8cb2fdd51e6253d
+
+########## M10 ##########
+MUTATED M10 :: tokenize 一律返回空集 → 44b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=f786b568be381837a8cb2fdd51e6253d
+  after =f8e79dcae0fef524acf7f83162cc4ca8
+  expect red: 44b
+==== FAIL：1/1 轮违反不变式 ====
+[FAIL] 44b tokenize still tokenizes real strings (no over-tightening) -- alpha=set() zh=set() syn=set()
+==== 384/422 checks passed ====（103.6s，346 次子进程调用）
+==== FAIL：1/1 轮违反不变式 ====
+RESTORED auto-error-recovery\scripts\common.py md5=f786b568be381837a8cb2fdd51e6253d
+
+########## M11 ##########
+MUTATED M11 :: verify 回到裸取值 → 44d 与 44h 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=23879b57f27e583dc1f3e2277bf3437e
+  after =16011572ecff53a295b6f6138507fab2
+  expect red: 44d/44h
+[FAIL] 44d verify returns structured JSON for a non-string command field -- ['123 -> rc=1', "['dirty'] -> rc=1", "{'k': 1} -> rc=1"]
+[FAIL] 44h the commands NOT covered by the 32d sweep survive a dirty record -- ['error_logger.py verify']
+==== 419/422 checks passed ====（107.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=23879b57f27e583dc1f3e2277bf3437e
+
+########## M12 ##########
+MUTATED M12 :: 回到 {age:.0f} → 44e 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=f786b568be381837a8cb2fdd51e6253d
+  after =4e869c62d975e904da21ca558ef48a19
+  expect red: 44e
+[FAIL] 44e _timeout_message survives age=None (lock vanished between read and stat) -- TypeError: unsupported format string passed to NoneType.__format__
+==== 420/422 checks passed ====（105.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=f786b568be381837a8cb2fdd51e6253d
+
+########## M13 ##########
+MUTATED M13 :: sidecar 读失败时整块跳过 → 44f 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=f786b568be381837a8cb2fdd51e6253d
+  after =45abeac42e81d54af899ec0da9a61c31
+  expect red: 44f
+[FAIL] 44f a new corrupt line is still recorded when the sidecar has bad bytes -- b'old bad line \xd6\xd0\xce\xc4\n'
+==== 420/422 checks passed ====（106.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=f786b568be381837a8cb2fdd51e6253d
+
+########## M14 ##########
+MUTATED M14 :: 去掉 sidecar 去重 → 44g 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=f786b568be381837a8cb2fdd51e6253d
+  after =5beed562150ef4e25ab630a3c5b8e19f
+  expect red: 44g
+[FAIL] 44g sidecar still de-duplicates when it is readable (no over-append) -- sidecar_lines=4
+==== 418/422 checks passed ====（115.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=f786b568be381837a8cb2fdd51e6253d
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py              f786b568be381837a8cb2fdd51e6253d OK
+auto-error-recovery/scripts/error_logger.py        23879b57f27e583dc1f3e2277bf3437e OK
+auto-error-recovery/test/run_all.py                8c6638778c6cdbf49dba64f561c83336 OK
+>>> 全部还原：✅

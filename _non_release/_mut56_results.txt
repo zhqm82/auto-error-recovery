@@ -1,0 +1,99 @@
+=== v1.10.0（P3-1 reclaim）反向证明：7 变异 × 全套件 ===
+
+########## M80 ##########
+MUTATED M80 :: 命名闸放宽到 .lock → 56b 应转红（活锁被列入）
+  file=auto-error-recovery\scripts\common.py
+  before=eaaef34e34b60790024dac8e776b6ce1
+  after =25f35095a69b8f252a1ce4337c08a234
+  expect red: 56b
+[FAIL] 56b reclaim never lists the live lock or the primary data files -- forbidden listed: ['.aer.lock']
+[FAIL] 56e the naming gate is exact (lock excluded; .corrupt != .corrupt-lines) -- [('.aer.lock', 'tmp', None)]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 487/490 checks passed ====（271.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=eaaef34e34b60790024dac8e776b6ce1
+
+########## M81 ##########
+MUTATED M81 :: 去掉 --yes 必须带 --category 的闸门 → 56c 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=96641121dfa4cb5ec67ca93ad4a67780
+  after =bd8ea1a48ea116dbf5f2b3ac75909203
+  expect red: 56c
+[FAIL] 56c inventory-only by default, and --yes without --category is refused -- removed=[] changed=False yes=None
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 488/490 checks passed ====（276.8s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=96641121dfa4cb5ec67ca93ad4a67780
+
+########## M82 ##########
+MUTATED M82 :: 载荷带上文件内容 → 56d 应转红（canary 泄露）
+  file=auto-error-recovery\scripts\common.py
+  before=eaaef34e34b60790024dac8e776b6ce1
+  after =1042de849359c7247d336ac20e74468e
+  expect red: 56d
+[FAIL] 56d reclaim never prints carrier content (canary absent, content_printed=false) -- canary leaked=True
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 488/490 checks passed ====（274.8s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=eaaef34e34b60790024dac8e776b6ce1
+
+########## M83 ##########
+MUTATED M83 :: 去掉 tmp 宽限期 → 56f 应转红（新鲜 tmp 被误删）
+  file=auto-error-recovery\scripts\common.py
+  before=eaaef34e34b60790024dac8e776b6ce1
+  after =f4fff7ab76480c1b3f3616003e6b1add
+  expect red: 56f
+[FAIL] 56f a fresh .tmp is deferred (named, not deleted); the old one is reclaimed -- deferred=[] removed=['errors.jsonl.tmp', 'knowledge_base.json.tmp', 'reports/2026-01-01-weekly.md.tmp'] fresh_exists=False
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 488/490 checks passed ====（271.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=eaaef34e34b60790024dac8e776b6ce1
+
+########## M84 ##########
+MUTATED M84 :: 去掉非普通文件档 → 56g 应转红（目录不再进 unreadable）
+  file=auto-error-recovery\scripts\common.py
+  before=eaaef34e34b60790024dac8e776b6ce1
+  after =16370dd5cb8ac4161c4bba063cc8a14f
+  expect red: 56g
+[FAIL] 56g non-regular files are named not deleted; --dry-run never touches disk -- unreadable=None dir=True preview=True removed=[]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 488/490 checks passed ====（268.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=eaaef34e34b60790024dac8e776b6ce1
+
+########## M85 ##########
+MUTATED M85 :: quarantine 正则丢锚点 → 56e 应转红（.corrupt 被误判成 quarantine）
+  file=auto-error-recovery\scripts\common.py
+  before=eaaef34e34b60790024dac8e776b6ce1
+  after =9db98f834c6e00fc9a69323413c62541
+  expect red: 56e
+[FAIL] 56a reclaim recognises every carrier category (6 lit, incl. reports/ tmp) -- got={'.aer.lock.probe-123-456': 'lock-probe', 'errors.archive.jsonl': 'archive', 'errors.jsonl.corrupt': 'quarantine', 'errors.jsonl.corrupt-lines': 'quarantine', 'errors.jsonl.tmp': 'tmp', 'reports/2026-01-01-weekly.md.tmp': 'tmp'} miss={'errors.jsonl.corrupt': ('scene', 'quarantine')}
+[FAIL] 56e the naming gate is exact (lock excluded; .corrupt != .corrupt-lines) -- [('errors.jsonl.corrupt', 'quarantine', 'scene')]
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 487/490 checks passed ====（272.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=eaaef34e34b60790024dac8e776b6ce1
+
+########## M86 ##########
+MUTATED M86 :: 默认也照删 → 56c 应转红（默认只盘点被破坏）
+  file=auto-error-recovery\scripts\error_logger.py
+  before=96641121dfa4cb5ec67ca93ad4a67780
+  after =156f9dd3a6cd069c609bcd414621e734
+  expect red: 56c
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=483 actual=490
+==== 489/490 checks passed ====（264.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=96641121dfa4cb5ec67ca93ad4a67780
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py          eaaef34e34b60790024dac8e776b6ce1 OK
+auto-error-recovery/scripts/error_logger.py    96641121dfa4cb5ec67ca93ad4a67780 OK
+auto-error-recovery/test/run_all.py            9b5cfb971cd95019cbdef633759b1340 OK
+>>> 全部还原：✅
+
+
+=== M86 首轮为何无效（诚实记账）===
+初版 M86 只把 `if not wanted:` 分支里的 `wanted` 填满，而那个分支**末尾就是 `return`**
+→ 行为**一点没变**，56c 照绿（该轮 489/490，只有 #18）。
+**「变异没生效」有两种形态**：① 锚点没命中（没改到代码）；② **改到了代码，但语义没变**（本次）。
+只看「md5 变了」只能挡住 ①。
+
+=== M86 返工后（两道闸门一起拆）—— 见 _mut56_m86_rerun.txt ===
+[FAIL] 56c both gates hold: inventory-only by default, --yes needs a category, and a category alone only previews -- removed=[] changed=False yes=usage_error cat_preview=False cat_removed=[]
+[FAIL] 56f a fresh .tmp is deferred (named, not deleted); the old one is reclaimed -- deferred=['knowledge_base.json.tmp'] removed=[] fresh_exists=True
+==== 487/490 checks passed ====
+RESTORED auto-error-recovery\scripts\error_logger.py md5=96641121dfa4cb5ec67ca93ad4a67780
+=== 还原后全绿复核 === 489/490（仅 #18 文档漂移）

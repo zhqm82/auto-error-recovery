@@ -1,0 +1,91 @@
+=== v1.9.4 反向证明：8 变异 × 全套件 ===
+
+########## M24 ##########
+MUTATED M24 :: error_logger 回到原生 ArgumentParser → 47a 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7ba3e497f2a9f83a227680413c322685
+  after =c3ceccbf494549002b7b6b31adc8abaa
+  expect red: 47a
+[FAIL] 47a argparse usage errors keep the stdout-JSON contract on every CLI -- ['error_logger.py query -> stdout 非 JSON（0 字节）']
+==== 436/438 checks passed ====（120.9s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7ba3e497f2a9f83a227680413c322685
+
+########## M25 ##########
+MUTATED M25 :: 把 --help 也改成 JSON → 47b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=4718ede40ab6fefce14529b78d68f498
+  after =5af009c55490cff1c0c1c381a1e0e78f
+  expect red: 47b
+[FAIL] 47b --help stays human-readable argparse output with rc=0 -- ['error_logger.py --help -> rc=0', 'knowledge_base.py --help -> rc=0', 'self_review.py --help -> rc=0']
+[FAIL] 47c a bare invocation returns stdout JSON with rc=2 (not help text + rc=0) -- ['error_logger.py -> rc=2 stdout=\'{"ok": false, "error_type": "usage_error\'', 'knowledge_base.py -> rc=2 stdout=\'{"ok": false, "error_type": "usage_error\'', 'self_review.py -> rc=2 stdout=\'{"ok": false, "error_type": "usage_error\'']
+==== 434/438 checks passed ====（118.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=4718ede40ab6fefce14529b78d68f498
+
+########## M26 ##########
+MUTATED M26 :: 裸调用回到 print_help → 47c 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7ba3e497f2a9f83a227680413c322685
+  after =649193bd589588f22b062d1189f18b8d
+  expect red: 47c
+[FAIL] 47c a bare invocation returns stdout JSON with rc=2 (not help text + rc=0) -- ["error_logger.py -> rc=0 stdout='usage: error_logger.py [-h]\\n            '"]
+==== 436/438 checks passed ====（120.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7ba3e497f2a9f83a227680413c322685
+
+########## M27 ##########
+MUTATED M27 :: 回滚失败仍报 rolled_back=true → 47d 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7ba3e497f2a9f83a227680413c322685
+  after =8458cd0a8329ced92e8bdb7d77962e43
+  expect red: 47d
+[FAIL] 47d archive says rolled_back=false and names rollback_error when rollback fails -- payload={'ok': False, 'rolled_back': True, 'error': '收缩主日志失败，且回滚归档也失败：[Errno 28] No space left on device', 'rollback_error': 'OSError: [Errno 28] No space left on device', 'rollback_hint': '归档文件当前处于**不一致态**（同一批记录可能同时存在于主日志与归档）。请先确认磁盘空间/权限，再手工核对 C:\\Users\\steven\\AppData\\Local\\Temp\\aer_test_ogi_v9yf\\arch47\\errors.archive.jsonl 与主日志，切勿直接重试 archive。'}
+==== 436/438 checks passed ====（120.4s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7ba3e497f2a9f83a227680413c322685
+
+########## M28 ##########
+MUTATED M28 :: 成功分支也带 rollback_error → 47e 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7ba3e497f2a9f83a227680413c322685
+  after =6956c685cc1a85af4b9b81824a08f664
+  expect red: 47e
+[FAIL] 47e archive reports rolled_back=true (and no rollback_error) when rollback succeeds -- payload={'ok': False, 'rolled_back': True, 'error': '收缩主日志失败，已回滚归档到原状：[Errno 28] No space left on device', 'rollback_error': 'MUTANT M28: 成功分支也带错误'}
+==== 436/438 checks passed ====（119.8s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7ba3e497f2a9f83a227680413c322685
+
+########## M29 ##########
+MUTATED M29 :: 回到 getmtime 直接当排序键 → 47f 应转红
+  file=auto-error-recovery\scripts\self_review.py
+  before=bee98124a4e986fb1a71ad46e88f883a
+  after =269efb59cae1c30e681301761647d710
+  expect red: 47f
+[FAIL] 47f report rotation survives an unreadable mtime and names the skipped file -- raised='PermissionError: [Errno 13] Permission denied' result=None
+==== 436/438 checks passed ====（120.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\self_review.py md5=bee98124a4e986fb1a71ad46e88f883a
+
+########## M30 ##########
+MUTATED M30 :: error_analyzer 回到自带朴素正则 → 47g 与 47h 应转红
+  file=auto-error-recovery\scripts\error_analyzer.py
+  before=4a5b54797918454ed5f37c4d09480743
+  after =785febdb6f8303578c5a019aa7d7967b
+  expect red: 47g/47h
+[FAIL] 47g analyze and hotspots agree on the file path for the same message -- analyze='/main.py' hotspots='/home/user/my project/main.py'
+[FAIL] 47h the path-extraction predicate lives in common.py ONLY (structural lock) -- owners=['common.py', 'error_analyzer.py'] scanned=7
+==== 435/438 checks passed ====（119.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_analyzer.py md5=4a5b54797918454ed5f37c4d09480743
+
+########## M31 ##########
+MUTATED M31 :: 在 error_logger 再抄一份路径正则 → 47h 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=7ba3e497f2a9f83a227680413c322685
+  after =bd1dcef2672b67601f5bdc5fb2d058c3
+  expect red: 47h
+[FAIL] 47h the path-extraction predicate lives in common.py ONLY (structural lock) -- owners=['common.py', 'error_logger.py'] scanned=7
+==== 436/438 checks passed ====（121.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=7ba3e497f2a9f83a227680413c322685
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py            4718ede40ab6fefce14529b78d68f498 OK
+auto-error-recovery/scripts/error_logger.py      7ba3e497f2a9f83a227680413c322685 OK
+auto-error-recovery/scripts/error_analyzer.py    4a5b54797918454ed5f37c4d09480743 OK
+auto-error-recovery/scripts/self_review.py       bee98124a4e986fb1a71ad46e88f883a OK
+auto-error-recovery/test/run_all.py              d01b7e9c3aa9d997f6926c513b6ffdd1 OK
+>>> 全部还原：✅

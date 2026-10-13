@@ -1,0 +1,27 @@
+=== v1.9.5 返工后重跑 M33 / M36（各须点亮**正确的那把锁**）===
+
+########## M33 ##########
+MUTATED M33 :: read_failure_note 无条件出键 → 48b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =82517b63461f3f01fa9a9a065c2010cf
+  expect red: 48b
+[FAIL] 48b a readable log emits NO read-failure key on any exit (silence means clean) -- ['error_logger.py query -> 干净时仍出键', 'error_logger.py stats -> 干净时仍出键', 'error_logger.py hotspots -> 干净时仍出键']
+[FAIL] 48d a clean log leaves no read-failure stamp in any report body -- ['干净 json 正文仍出键']
+==== 443/447 checks passed ====（116.0s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+########## M36 ##########
+MUTATED M36 :: 留证追加回到静默 → 49a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=ed5f15078459a3bf9cea7963239b9e44
+  after =b2385cee59b05daf7d84f972525f0f93
+  expect red: 49a
+[FAIL] 49a a failed evidence append is NAMED on stderr (never silent) -- rc=0 stderr=''
+==== 445/447 checks passed ====（116.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=ed5f15078459a3bf9cea7963239b9e44
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py          ed5f15078459a3bf9cea7963239b9e44 OK
+auto-error-recovery/test/run_all.py            4ecae3e71a28a98883e7d623aee006a0 OK
+>>> 全部还原：✅

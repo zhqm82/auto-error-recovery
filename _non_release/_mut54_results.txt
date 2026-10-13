@@ -1,0 +1,102 @@
+=== v1.9.9（error_logger.py 逐行精读）反向证明：9 变异 × 全套件 ===
+
+########## M62 ##########
+MUTATED M62 :: `--limit` 回两种出口（rc=0 vs rc=2）→ 54c 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =bf165b8c54b75a4c458885fb534a79c8
+  expect red: 54c
+[FAIL] 16u query rejects negative --limit instead of silent wrong slice -- rc=0 out={"ok": false, "error": "--limit 不能为负数", "limit": -1}
+[FAIL] 54c both illegal --limit values share one exit (rc=2 + usage_error) -- neg: rc=0 None | abc: rc=2 usage_error
+[FAIL] 54d no bare `type=int` numeric argument remains (all use nonneg_int) -- ['error_logger.py:1419']
+==== 473/477 checks passed ====（261.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M63 ##########
+MUTATED M63 :: error_logger 的 --timeout 回 type=int → 54e 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =3d98768edea42ef91a9236ac7aa2f78c
+  expect red: 54e
+[FAIL] 54d no bare `type=int` numeric argument remains (all use nonneg_int) -- ['error_logger.py:1450']
+[FAIL] 54e negative --timeout is rejected on every CLI (nonneg_int) -- ['error_logger.py rc=0 type=None']
+==== 474/477 checks passed ====（257.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M64 ##########
+MUTATED M64 :: aer_wrap 的 --timeout 回 type=int → 54e 应转红
+  file=auto-error-recovery\scripts\aer_wrap.py
+  before=e9ad31435470a3df139021e28f1cce57
+  after =5b665f51f289e844ffc2d9fc18461340
+  expect red: 54e
+[FAIL] 54d no bare `type=int` numeric argument remains (all use nonneg_int) -- ['aer_wrap.py:112']
+[FAIL] 54e negative --timeout is rejected on every CLI (nonneg_int) -- ['aer_wrap.py rc=127 type=None']
+==== 474/477 checks passed ====（254.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\aer_wrap.py md5=e9ad31435470a3df139021e28f1cce57
+
+########## M65 ##########
+MUTATED M65 :: archive 的 archived_total 回原始行数 → 54f 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =d72eabf9b3a5b18906a1afe14651d4a6
+  expect red: 54f
+[FAIL] 54f archive and stats report the same archived_total for the same state -- clean arc/stats=2/2 dirty arc/stats=2/-1
+==== 475/477 checks passed ====（256.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M66 ##########
+MUTATED M66 :: verify 的 cwd 回裸取 → 54a 应转红（裸栈）
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =a8fd42f0c94763ea173e366868a4d772
+  expect red: 54a
+[FAIL] 54a every record field survives dirty shapes on the write path (class lock) -- universe=29 bad=["verify cwd=['dirty']"]
+==== 475/477 checks passed ====（259.1s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M67 ##########
+MUTATED M67 :: resolve 的 suggested_kb_ids 回裸取 → 54a 应转红（裸栈）
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =2c7a9315a2febef7c1c9eaff348123e5
+  expect red: 54a
+[FAIL] 54a every record field survives dirty shapes on the write path (class lock) -- universe=29 bad=['resolve suggested_kb_ids=123']
+==== 475/477 checks passed ====（255.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M68 ##########
+MUTATED M68 :: kb_outcome 回真值语义 → 54g 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =ec0756b152c8e4850f28072930d846d6
+  expect red: 54g
+[FAIL] 54g dirty kb_outcome "false" rolls back the right counter (not truthiness) -- dirty=(1, 1) bool=(1, 0) (want (1, 0))
+==== 475/477 checks passed ====（254.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M69 ##########
+MUTATED M69 :: 指纹短语表回裸 denied → 54h 应转红
+  file=auto-error-recovery\scripts\error_logger.py
+  before=4ab25c305ee55acbebc3ad8ecefd9594
+  after =75971387e319da2874fe706e73ca8396
+  expect red: 54h
+[FAIL] 54h bare `denied` no longer collapses unrelated messages into one fingerprint -- generic=['code_error:denied', 'code_error:denied', 'code_error:denied'] real={'Permission denied: /etc/shadow': 'code_error:permissiondenied', 'Access denied': 'code_error:denied', 'Access is denied': 'code_error:denied'} agg=code_error:denied
+==== 475/477 checks passed ====（254.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\error_logger.py md5=4ab25c305ee55acbebc3ad8ecefd9594
+
+########## M70 ##########
+MUTATED M70 :: make_record 去掉固定键 → 54b 应转红（+8b 链带红）
+  file=auto-error-recovery\scripts\common.py
+  before=961fd1000f70ddae15201b8baf42ef54
+  after =8522dbee0a841b6aaef9a774fb4e7444
+  expect red: 54b
+[FAIL] 54b make_record field derivation is non-empty and contains the stable core -- derived(17)=['command', 'context', 'evidence', 'id', 'kind', 'message', 'project', 'reflection', 'resolution', 'resolved_at', 'root_cause', 'severity', 'status', 'task', 'timestamp', 'tool', 'type']
+==== 475/477 checks passed ====（252.2s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=961fd1000f70ddae15201b8baf42ef54
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py            961fd1000f70ddae15201b8baf42ef54 OK
+auto-error-recovery/scripts/error_logger.py      4ab25c305ee55acbebc3ad8ecefd9594 OK
+auto-error-recovery/scripts/aer_wrap.py          e9ad31435470a3df139021e28f1cce57 OK
+auto-error-recovery/test/run_all.py              5d203b718be579289833cf2e4f50b783 OK
+>>> 全部还原：✅

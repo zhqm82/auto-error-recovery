@@ -1,0 +1,103 @@
+=== v1.9.6（P2-1 有损检测侧）反向证明：7 变异 × 全套件 ===
+
+########## M41 ##########
+MUTATED M41 :: 记录侧退回按表查 → 51a+39b+51f 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =f5b685d01e0eda26f9956d72fc3300c7
+  expect red: 51a/39b/51f
+[FAIL] 39b no record-side carrier table in any script (AST Name scan) -- 按字段名点名的形态已回归：{'common.py': ['RECORD_TEXT_CARRIERS', '_carrier_replacement_chars']}
+[FAIL] 51a EVERY out-of-table position is counted (the table-completeness guard) -- per-record=[0, 0, 0, 0, 0, 0, 0, 0] want=全部≥1（0=该位置被漏计）
+[FAIL] 51d normal-depth nesting IS scanned (depth cap must not blind it) -- chars=0 want=1
+[FAIL] 51f stats end-to-end reports ALL out-of-table records -- stats=None want=8
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 449/454 checks passed ====（101.6s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M42 ##########
+MUTATED M42 :: 不扫字典键 → 51a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =2e76d42007edbe7ba944b16280df721b
+  expect red: 51a
+[FAIL] 51a EVERY out-of-table position is counted (the table-completeness guard) -- per-record=[1, 1, 1, 1, 1, 1, 0, 1] want=全部≥1（0=该位置被漏计）
+[FAIL] 51f stats end-to-end reports ALL out-of-table records -- stats=7 want=8
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 451/454 checks passed ====（104.7s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M43 ##########
+MUTATED M43 :: 不处理列表 → 51a 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =8ecd2fdf65a502a157157d390bbaffc9
+  expect red: 51a
+[FAIL] 37d EVERY kb carrier is lit individually (fixture, not judgement) -- got=5 want=6
+[FAIL] 51a EVERY out-of-table position is counted (the table-completeness guard) -- per-record=[1, 1, 1, 1, 1, 1, 1, 0] want=全部≥1（0=该位置被漏计）
+[FAIL] 51c EVERY out-of-table KB position is counted -- per-entry=[1, 1, 0] want=全部≥1
+[FAIL] 51f stats end-to-end reports ALL out-of-table records -- stats=7 want=8
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 449/454 checks passed ====（104.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M44 ##########
+MUTATED M44 :: 一律返回 1 → 51b 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =b7aefef4bef442be2b1d181911b3333f
+  expect red: 51b
+[FAIL] 37a clean data emits NO lossy key (silence means clean) -- {'stats': '有键', 'report': '有键', 'export': '有键'}
+[FAIL] 37b stats names records containing U+FFFD -- 2
+[FAIL] 37c report names it in BOTH stdout and the rendered file -- stdout=2 file=True
+[FAIL] 37e EVERY text carrier is lit individually (fixture, not judgement) -- got=13 want=12
+[FAIL] 51b clean record counts ZERO (no over-tightening) -- chars=1
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 448/454 checks passed ====（95.5s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M45 ##########
+MUTATED M45 :: 深度上限设 0 → 51d 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =13fffdd4c32dd687ee6310fca5edef0c
+  expect red: 51d
+[FAIL] 37b stats names records containing U+FFFD -- None
+[FAIL] 37c report names it in BOTH stdout and the rendered file -- stdout=None file=True
+[FAIL] 37d EVERY kb carrier is lit individually (fixture, not judgement) -- got=None want=6
+[FAIL] 37e EVERY text carrier is lit individually (fixture, not judgement) -- got=None want=12
+[FAIL] 51a EVERY out-of-table position is counted (the table-completeness guard) -- per-record=[0, 0, 0, 0, 0, 0, 0, 0] want=全部≥1（0=该位置被漏计）
+[FAIL] 51c EVERY out-of-table KB position is counted -- per-entry=[0, 0, 0] want=全部≥1[aer] 报告轮转有 1 份删不掉（占用/权限），仍留在 reports/：2026-01-01-weekly.md
+[FAIL] 51d normal-depth nesting IS scanned (depth cap must not blind it) -- chars=0 want=1
+[FAIL] 51f stats end-to-end reports ALL out-of-table records -- stats=None want=8
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 445/454 checks passed ====（95.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M46 ##########
+MUTATED M46 :: KB 侧退回按表查 → 51c+39c 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =2f3b6907b0970297672ca6a96bbc2c34
+  expect red: 51c/39c
+[FAIL] 39c no KB-side carrier table anywhere in source (AST Name scan) -- 载体表已回归：{'common.py': True}（判据应用递归扫，不应按字段名点名）
+[FAIL] 51c EVERY out-of-table KB position is counted -- per-entry=[0, 0, 0] want=全部≥1
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 451/454 checks passed ====（97.3s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+########## M47 ##########
+MUTATED M47 :: 脱敏表被截短 → 51e 应转红
+  file=auto-error-recovery\scripts\common.py
+  before=cdbc2cf9b650ff2adf9738499c773115
+  after =1de8a5a86754db02817b40ff8a32c1ed
+  expect red: 51e
+[FAIL] 39d redaction fixture list equals the production table -- prod=['command', 'message'] fixture=['command', 'context', 'evidence', 'message', 'reflection', 'resolution']
+[FAIL] 51e redaction table is still present and non-empty (the kept side) -- _REDACT_FIELDS=('message', 'command')
+[FAIL] 18 SKILL.md baseline count matches actual assertions (no doc drift) -- claimed=447 actual=454
+==== 450/454 checks passed ====（97.8s，346 次子进程调用）
+RESTORED auto-error-recovery\scripts\common.py md5=cdbc2cf9b650ff2adf9738499c773115
+
+=== 还原校验 ===
+auto-error-recovery/scripts/common.py          cdbc2cf9b650ff2adf9738499c773115 OK
+auto-error-recovery/test/run_all.py            a44e1ef1793ecf538e05ed754da33008 OK
+>>> 全部还原：✅
