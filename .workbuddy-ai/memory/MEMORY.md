@@ -4,7 +4,7 @@
 
 ## 项目定位
 `auto-error-recovery` —— WorkBuddy/Craft 技能包（错误捕获 → 根因归因 → 经验库 → 交付前自检 → 定期回顾）。
-- **当前版本 `1.10.4`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **496/496**。
+- **当前版本 `1.10.9`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **577/577**。
 - 交付包 `Desktop/auto-error-recovery/auto-error-recovery/`（20 文件）；市场包 = 14 文件最小集。
 - 镜像 `~/.workbuddy-ai/skills/auto-error-recovery/`，改动后必须 `diff -r --brief` = IDENTICAL。
 
@@ -29,7 +29,7 @@
 ## 硬约束（任何改动都不得违反）
 1. **版本号正常递增**（minor=新功能 / patch=修缺陷）；SSOT = `SKILL.md` frontmatter。⚠️ 作为**数值**的 `1.0`（如 `decay_weight` 回落值）**不是版本号**；历史标记（「v1.0.0 修复（M-4）」）也不得改。
    - 升版：`python -B _non_release/_bump.py --to <ver> --baseline <n> [--breakdown "…"]`（**两阶段**：预检不过则**零写入**；幂等 + 命中数校验）。⚠️ **拒绝同版本**，续跑用 `--from-version/--from-baseline`。
-2. **断言套件 496/496**（`python test/run_all.py`）必须全绿。
+2. **断言套件 577/577**（`python test/run_all.py`）必须全绿。
 3. 行为变更必须**双向锁死**（注入缺陷→转红）+ **反向证明**（还原后逐字节一致）。⚠️ 反向证明必须真的跑。
 4. **行尾**：CRLF = `test/run_all.py` / `SKILL.md` / `RELEASE.md`；LF = 其余。新增文件登记进 `_verify_zip.py` 的 `_EOL_EXPECT`。⚠️ 给 LF 文件追加**必须 `newline=""`**。
 5. **`#18` 是文档漂移元断言**：只校验总数一致；增删断言后须同步 4 处文档（同步前 `#18` 必红，设计如此）。
@@ -89,7 +89,7 @@
 **⚠️ 市场包 = 严格最小集（14 文件）**：仅 `SKILL.md` + `references/` + `scripts/` + `templates/`。工程文件不进包（`CHANGELOG.md`/`RELEASE.md`/`LICENSE.txt`/`test/*.py`，登记在 `_pack_skill.py` 的 `SOURCE_ONLY`）→ **`SKILL.md` 必须自包含**。不需要 icon / `plugin.json` / `requirements.txt`（零第三方依赖）。
 **常驻工具（项目根，不入包）**：`_pack_skill.py`、`_verify_zip.py`（**25 项**合规）、`_non_release/{_pack_dist,_bump}.py`。
 **验证装置**（`_non_release/`）：`_diff_check.py`（差分 —— 基线**自动取 dist 里低于当前版本的最高版本**，`--baseline <ver>` 可覆盖）、`_scan59a.py`（59a 原型）、`_refactor_revproof.py`、`_run_59a_proof.py`。**上架前必做**：`python _pack_skill.py` → `python _verify_zip.py`（须 25/25）。
-**当前产物**：`auto-error-recovery.zip`（14 条目 / 196360 B / MD5 `f2eb568c5efe616bf87d6ecd3f68abc3` / `1.10.4`）。dist：`dist/auto-error-recovery-1.10.4.zip`（20 文件 / sha256 `87e1573f7b386596`）。
+**当前产物**：`auto-error-recovery.zip`（14 条目 / 218751 B / MD5 `ab541902513fa9c6fc3cddb0da3ef1f0` / `1.10.9`）。dist：`dist/auto-error-recovery-1.10.9.zip`（20 文件 / sha256 `6169d893393b7ae6`）。
 ⚠️ **`_verify_zip.py` 的官方校验器候选路径**（2026-10-13 修）：原**只写 1 条**（`AppData\Local\Programs\WorkBuddyAI`），
 本机应用实际在 `C:\Program Files\WorkBuddyAI` → 恒 FAIL（24/25）。现按「`WORKBUDDY_HOME` 环境变量 > 常见安装根」展开候选。
 **教训：注释里声明「按候选列表探测」不等于列表真的有内容 —— 声明的意图要与实现一致。**
@@ -109,6 +109,18 @@
 （模块级放行：脚本顶部守卫必须在 `import common` 之前执行）；含**防「半装饰性断言」**的正向命中要求（AST 匹配式失效即转红）。
 反向证明：注入第 8 处裸 insert → `495/496` + `[FAIL] 59a`；还原 → `496/496`。附带修 3 处 E303 3 连空行（原已存在）。
 **同时完成 git 化**（首次提交 `a648369` + v1.10.4 提交 `87fb45e`）与**差分装置基线改造**（固定快照 → dist 发布包）。
+**v1.10.5–v1.10.9（2026-10-13 · 外部工具产出，已独立验证）**：外部工具对 v1.10.4 做了**逐行代码审查**
+（`_code_review_1.10.4.md`，81 条：P0×9 / P1×12 / P2×25 / P3×35），并实施 5 个版本的修复（基线 496 → **577**）。
+⭐ **核心修法**：安全护栏从「**枚举危险写法**」改为「**识别危险能力**」——
+`rm` 用前瞻断言任意顺序的递归选项、shell 名改**否定式**（`*sh` 结尾即拦）、内联开关前缀化、
+补 `-f`/`dd of=`/PowerShell `-EncodedCommand` 与 `Remove-Item -Recurse`。
+⭐ **本轮独立验证**（不采信自述）：套件 577/577；11 载体全 = 1.10.9；合规 25/25；
+护栏独立复现 `_non_release/_probe_guards.py` —— 12 种绕过全 BLOCKED、2 条对照仍 ALLOWED（无过度收紧）。
+⚠️ **本轮发现并修复的真缺陷**：新测试 `61r` 调 `auto_fix --analyze-json '{"…file":"sub/x/y.txt"}'`
+**未给 `--root`**，而套件 `run()` 未设 `cwd` → 子进程 cwd = 技能目录 → **每次跑套件都在交付包内建出 `sub/x/`**。
+判据盲区：`#23` 只查 `.pyc`、`_verify_zip.py` 查的是 zip —— 对**目录残留**均无感。
+→ 修法：`61r` 补 `--root <TMP>/af61r`；`#23` 扩展为**顶层条目白名单**（源目录顶层只许 8 项）。
+⚠️ **纪律**：凡**会落盘**的测试用例，必须把落点限定在 TMP 内 —— 与「同缺陷类只修一处 = 复发」同源。
 逐版本细节见 `CHANGELOG.md`；断言轨迹：`276 → … → 490 → 494 → 495`。
 
 ## 反证纪律
