@@ -29,7 +29,11 @@ SKILL = os.path.join(ROOT, "auto-error-recovery")
 OUT_DIR = os.path.join(ROOT, "dist")
 
 # 全源包应有的文件数（14 市场文件 + CHANGELOG + RELEASE + LICENSE + test/run_all.py）
-EXPECTED = 20   # v1.9.1：v1.9.0 加 test/stress_concurrency.py，v1.9.1 加 test/_cleanup.py
+EXPECTED = 23   # v1.9.1：v1.9.0 加 test/stress_concurrency.py，v1.9.1 加 test/_cleanup.py
+# v1.11.1：加 test/smoke.py、test/ab_run.py、test/ab_result.json（14 市场 + 3 源文档
+#          + 6 test/ = 23）。⚠️ 这个常量必须与 `_pack_skill.py` 的 SOURCE_ONLY **同步改**：
+#          两处各自维护文件清单，是「同一事实两处实现」，漏改一处就会出现
+#          「打包器认、归档器拒」这种各自为政的状态（本轮即如此）。
 # 源仓库专属文件：不得进市场包，但**应当**在全源包里
 SOURCE_ONLY = ["CHANGELOG.md", "RELEASE.md", "LICENSE.txt", "test/run_all.py"]
 

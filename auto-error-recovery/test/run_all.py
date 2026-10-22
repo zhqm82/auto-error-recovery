@@ -60,7 +60,7 @@ def check(name, cond, detail=""):
 
 _RUNS = 0   # 子进程调用计数（v1.8.2：让「耗时 ≈ 调用次数 × 0.30s」可见）
 
-def run(script, *args):
+def run(script, *args, cwd=None):
     env = dict(os.environ)
     env["AER_DATA_DIR"] = TMP
     # 子进程同样禁止写 .pyc：它们也会 import 包内模块，默认会在
@@ -76,9 +76,17 @@ def run(script, *args):
     # 本套件是「CLI 调用密集」型（343 次子进程 / 135s），单次省 0.11s 即省约 38s。
     # **安全性前提：交付包零第三方依赖**（只用 stdlib）—— 由断言 39a 守住：
     # 一旦有人引入第三方 import， 会让子进程 import 失败，39a 会转红。
+    # v1.10.11 修复（元缺陷 · 测试副作用逃出沙箱）：子进程默认 cwd 曾是**套件的
+    # 当前目录**（通常就是技能目录本身）。任何「会落盘」的被测命令若未显式限定 root，
+    # 就会在**交付包内**真的建出东西 —— 实测事故：v1.10.6 的 `61r` 未给 `--root`，
+    # 于是每次跑套件都在包里建出 `sub/x/`，而 `#23`（当时只查 .pyc）与 `_verify_zip.py`
+    # （查的是 zip）双双无感。
+    # 修法：默认把子进程 cwd 收到 TMP —— 谁要别的目录，必须**显式**传 `cwd=`。
+    # 这是「默认安全」而非「逐点打补丁」：补丁只保证当前这一条不漏，默认值保证以后都不漏。
     return subprocess.run(
         [PY, "-S", os.path.join(SCRIPTS, script), *args],
         capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+        cwd=(cwd or TMP),
     )
 
 
@@ -641,12 +649,23 @@ def main():
         check("auto_fix missing_file creates parent dir when --root granted", parent_created,
               f"fix_result={jaf2.get('fix_result', {}).get('action')}")
 
-        escape_dir = os.path.join(TMP, "auto_fix_escape")
+        # v1.10.11：这条路径必须**确实在 root（= 子进程 cwd = TMP）之外**。
+        # 旧写法用 `TMP/auto_fix_escape`，之所以成立完全依赖「cwd 恰好是技能目录」；
+        # `run()` 的 cwd 收到 TMP 后它落进 root 内、被正确放行，断言反而转红 ——
+        # 说明它测的其实是「cwd ≠ TMP」而不是「越界拦截」。
+        # 改为与 TMP **平级**的独立临时目录，与 cwd 的具体取值无关。
+        _outside_dir = tempfile.mkdtemp(prefix="af_outside_")
+        escape_dir = os.path.join(_outside_dir, "auto_fix_escape")
         fxr_unrooted = _fix_result("No such file or directory: '%s/b.txt'"
                                    % escape_dir.replace("\\", "/"))
-        check("auto_fix missing_file blocks ungranted outside-root path",
-              fxr_unrooted.get("rejected") is True and not os.path.isdir(escape_dir),
-              str(fxr_unrooted.get("reason")))
+        try:
+            check("auto_fix missing_file blocks ungranted outside-root path",
+                  fxr_unrooted.get("rejected") is True and not os.path.isdir(escape_dir),
+                  str(fxr_unrooted.get("reason")))
+        finally:
+            # 走项目统一的收尾出口：`rmtree(ignore_errors=True)` 会**吞掉清理失败**，
+            # 与断言 43f 的纪律直接冲突（谁创建的东西谁负责收尾，且失败要点名）。
+            _cleanup.rmtree_named(_outside_dir)
 
         updir = os.path.abspath(os.path.join(os.getcwd(), "..", "..", "aer_escape_evil"))
         fxr_up = _fix_result("No such file or directory: '../../aer_escape_evil/x.txt'")
@@ -7712,16 +7731,41 @@ def main():
         _lockdir63 = os.path.join(TMP, "orphan63")
         os.makedirs(_lockdir63, exist_ok=True)
         _lockpath63 = os.path.join(_lockdir63, ".aer.lock")
+        # ⚠️ `file_lock()` 的**第一个位置参数是 timeout**，不是数据目录：
+        # 首版误写 `file_lock(_lockdir63)`，而这个脏用法直到 v1.10.10 给 __init__
+        # 加了类型校验才被抓住（此前一路静默到 acquire() 才炸）。
+        # 数据目录由 `AER_DATA_DIR` 决定，这里只需切环境变量。
+        _saved_lockdir63 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = _lockdir63
         _orig_write63 = _cm63.os.write
+        _orig_open63 = _cm63.os.open
+        _open_calls63 = []
+        def _open63(*a, **k):
+            _open_calls63.append(a)
+            return _orig_open63(*a, **k)
         _cm63.os.write = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        _cm63.os.open = _open63
         try:
-            _fl63 = _cm63.file_lock(_lockdir63)
+            # ⚠️ `acquire()` **不接受参数**（`def acquire(self)`）。首版写成
+            # `acquire(timeout=0.1)` → TypeError 在进入函数体前抛出并被 `except` 吞掉
+            # → `_try_create` **从未执行** → 「锁文件不存在」恒真。
+            # 这是一条**半装饰性断言**：它不测任何东西却始终为绿。
+            # 正确做法：把 timeout 交给构造器，并**确认创建确实被尝试过**。
+            _fl63 = _cm63.file_lock(timeout=0.1)
             try:
-                _fl63.acquire(timeout=0.1)
+                _fl63.acquire()
             except Exception:
                 pass
         finally:
             _cm63.os.write = _orig_write63
+            _cm63.os.open = _orig_open63
+            if _saved_lockdir63 is None:
+                os.environ.pop("AER_DATA_DIR", None)
+            else:
+                os.environ["AER_DATA_DIR"] = _saved_lockdir63
+        # 前置条件断言：没有它，这条与「什么都没发生」无法区分（防装饰性断言）
+        check("63m-pre 故障注入确实走到了创建锁文件那一步（防装饰性断言）",
+              len(_open_calls63) >= 1, "os.open 调用次数=%d" % len(_open_calls63))
         check("63m 锁文件写入失败必须撤销创建（不留无人负责的孤儿锁）",
               not os.path.exists(_lockpath63),
               "孤儿锁仍存在: %s" % _lockpath63)
@@ -7880,6 +7924,171 @@ def main():
         else:
             os.environ["AER_DATA_DIR"] = _envbak64
 
+                # ============================================================
+        # 65【v1.10.10】锁心跳的最后一百米：刷「持有的锁」而非「算出来的锁」
+        # ============================================================
+        # 缺陷背景（实测复现）：`touch_lock` 调 `_lock_path()` **现算**路径，
+        # 而 `_lock_path()` 明写「跟随当前 AER_DATA_DIR」。于是「持锁期间数据目录变化」
+        # （嵌套调用 / 测试夹具 / 宿主切换）时，心跳去 utime 一个**别处**的路径：
+        # 文件不存在 → OSError → 返回 False，而**真正那把锁的 mtime 一点没动**。
+        # 后果链：长任务超过 stale(120s) → 另一进程的 `_break_if_stale` 判定「年龄超限」
+        # → 删掉**活锁** → 两进程同时写 → 覆盖写 → 记录/命中**静默丢失**。
+        # 这条不是「偶发」：只要有任何调用方在持锁期间改过 AER_DATA_DIR，心跳必然失效。
+        import common as _cm65
+        import importlib as _il65
+        _il65.reload(_cm65)
+        _d65a = os.path.join(TMP, "lk65a")
+        _d65b = os.path.join(TMP, "lk65b")
+        os.makedirs(_d65a, exist_ok=True)
+        os.makedirs(_d65b, exist_ok=True)
+        _saved65 = os.environ.get("AER_DATA_DIR")
+        os.environ["AER_DATA_DIR"] = _d65a
+        _lp65 = os.path.join(_d65a, _cm65.LOCK_FILENAME)
+        try:
+            _fl65 = _cm65.file_lock()
+            _fl65.acquire()
+            try:
+                _t0 = os.path.getmtime(_lp65)
+                os.environ["AER_DATA_DIR"] = _d65b   # 持锁期间切换数据目录
+                import time as _tm65
+                _tm65.sleep(1.05)                    # 让 mtime 可分辨
+                _r65 = _cm65.touch_lock()
+                _t1 = os.path.getmtime(_lp65)
+                os.environ["AER_DATA_DIR"] = _d65a
+                check("65a 持锁期间切换数据目录，心跳仍刷新**实际持有的锁**",
+                      _r65 is True and _t1 > _t0, "ret=%r mtime %r->%r" % (_r65, _t0, _t1))
+                check("65b 心跳不得在另一个目录里建出锁文件（不猜路径）",
+                      not os.path.exists(os.path.join(_d65b, _cm65.LOCK_FILENAME)))
+                check("65c 实例方法 touch() 同样刷新自己那把",
+                      _fl65.touch() is True)
+            finally:
+                _fl65.release()
+            check("65d 反向锁：未持锁时心跳必须返回 False（不得误刷）",
+                  _cm65.touch_lock() is False and _fl65.touch() is False)
+            check("65e 释放后「实际持有路径」必须清空（状态不残留）",
+                  _cm65._HELD_LOCK_PATH["path"] is None
+                  and _cm65._LOCK_DEPTH["n"] == 0,
+                  "%r / %r" % (_cm65._HELD_LOCK_PATH, _cm65._LOCK_DEPTH))
+
+            # 65f 重入：内层不得覆盖外层记录的路径（外层才是真持锁者）
+            _a65 = _cm65.file_lock()
+            _b65 = _cm65.file_lock()
+            _a65.acquire()
+            try:
+                _b65.acquire()
+                check("65f 重入后记录的是外层实际持锁路径，且心跳可用",
+                      _cm65._HELD_LOCK_PATH["path"] == _lp65
+                      and _cm65.touch_lock() is True,
+                      str(_cm65._HELD_LOCK_PATH))
+                _b65.release()
+                check("65g 反向锁：内层释放后仍持锁、心跳仍可用（计数未被清零）",
+                      _cm65._LOCK_DEPTH["n"] == 1 and _cm65.touch_lock() is True)
+            finally:
+                _a65.release()
+        finally:
+            if _saved65 is None:
+                os.environ.pop("AER_DATA_DIR", None)
+            else:
+                os.environ["AER_DATA_DIR"] = _saved65
+
+        # 65h/i：锁阈值在**构造期**就拒绝不可转的脏值。
+        # 旧实现直接赋值，`file_lock(<路径>)` 一路静默到 acquire() 才抛
+        # TypeError: unsupported operand type(s) for +: 'float' and 'str'。
+        _bad65 = 0
+        for _args65 in ((r"C:\temp\some\path",), (-1,), (None, float("nan"))):
+            try:
+                _cm65.file_lock(*_args65)
+            except ValueError:
+                _bad65 += 1
+        check("65h 锁阈值在构造期拒绝不可转/负数/NaN", _bad65 == 3, "rejected=%d/3" % _bad65)
+        check("65i 反向锁：None 走默认值、数值字符串合理强转",
+              _cm65.file_lock().timeout > 0
+              and _cm65.file_lock("30").timeout == 30.0
+              and _cm65.file_lock(5, 60).stale == 60.0)
+
+        # 65j/k：锁住「子进程默认 cwd = TMP」这个元修复。
+        # 65j 是**端到端**判据：故意发一条「不传 --root 会落盘」的修复命令，
+        # 残留必须出现在 TMP 里、**绝不能出现在交付包顶层**。
+        # 这正是 v1.10.6 那次事故（61r 在包内建出 sub/x/）的复现条件。
+        _pkg_sub65 = os.path.join(SKILL_DIR, "sub")
+        _tmp_sub65 = os.path.join(TMP, "sub")
+        _r65j = run("auto_fix.py", "fix", "--analyze-json",
+                    '{"category":"missing_file","key_info":{"file":"sub/x/y.txt"}}')
+        check("65j 未传 --root 的落盘命令，残留落在 TMP 而非交付包（元缺陷端到端）",
+              _r65j.returncode == 0
+              and os.path.isdir(_tmp_sub65)
+              and not os.path.isdir(_pkg_sub65),
+              "tmp=%s pkg=%s" % (os.path.isdir(_tmp_sub65), os.path.isdir(_pkg_sub65)))
+        # 65k 是**结构锁**：判据读源码而不是跑行为——因为「默认值」这件事
+        # 只有结构层能证明「以后新增的调用也安全」；行为断言只能证明「这一次安全」。
+        _src65 = open(os.path.join(SKILL_DIR, "test", "run_all.py"),
+                      encoding="utf-8").read()
+        _i65 = _src65.find("def run(script, *args, cwd=None):")
+        _seg65 = _src65[_i65:_i65 + 4000] if _i65 >= 0 else ""
+        check("65k 结构锁：run() 的 subprocess 调用必须显式传 cwd（默认值不得回退）",
+              _i65 >= 0 and "cwd=(cwd or TMP)" in _seg65,
+              "found_def=%r has_cwd=%r" % (_i65 >= 0, "cwd=(cwd or TMP)" in _seg65))
+
+# ============================================================
+        # 66【v1.11.0】产出物必须是**标准 JSON**：净化 NaN / ±Infinity
+        # ============================================================
+        # 缺陷背景：Python 的 `json` 默认接受 `NaN` / `Infinity`，但 RFC 8259 不允许 ——
+        # `json.loads` 认它们是**方言**。本技能的产出物定位是「给 Agent 消费的结构化事实源」，
+        # 一旦写出 `{"x": NaN}`，用 Go `encoding/json` / Rust `serde_json` / JS `JSON.parse`
+        # 的下游**直接解析失败**（实测报 `non-standard NaN`）。
+        # 修法覆盖三个出口：落盘（atomic_write_json）、构造（make_record）、读取（read_records）。
+        # 读取出口也必须收：否则「手改文件里有 NaN → 读入 → 改写回盘」会绕过落盘消毒。
+        import common as _cm66
+        import importlib as _il66
+        _il66.reload(_cm66)
+        _nfbase66 = {"a": float("nan"), "b": [float("inf"), 1.5],
+                     "c": {"d": float("-inf")}}
+        _clean66, _n66 = _cm66.sanitize_nonfinite(_nfbase66)
+        check("66a 嵌套结构里的 NaN/±Infinity 全部换成 null 且计数准确",
+              _n66 == 3 and _clean66 == {"a": None, "b": [None, 1.5], "c": {"d": None}},
+              "%r / n=%r" % (_clean66, _n66))
+        check("66b 反向锁：正常浮点/整数/字符串「NaN」不受影响",
+              _cm66.sanitize_nonfinite({"x": 1.5, "y": 2, "s": "NaN"})[1] == 0
+              and _cm66.sanitize_nonfinite("abc") == ("abc", 0))
+
+        _p66 = os.path.join(TMP, "nonfinite66.json")
+        _cm66.atomic_write_json(_p66, {"x": float("nan"), "y": float("inf"), "z": 1})
+        with open(_p66, "r", encoding="utf-8") as _f:
+            _raw66 = _f.read()
+        check("66c 落盘产物不含 NaN/Infinity（不再是 Python 方言）",
+              "NaN" not in _raw66 and "Infinity" not in _raw66,
+              _raw66.replace("\n", "")[:80])
+        _strict66 = True
+        try:
+            json.loads(_raw66, parse_constant=lambda x: (_ for _ in ()).throw(
+                ValueError("non-standard " + x)))
+        except ValueError:
+            _strict66 = False
+        check("66d 严格解析器（模拟 Go/Rust/JS 下游）可解析落盘产物", _strict66)
+        _parsed66 = json.loads(_raw66)
+        check("66e 非有限值降级为 null 而非丢失键（「非数」→「无值」）",
+              _parsed66.get("x") is None and _parsed66.get("z") == 1, str(_parsed66))
+
+        _rec66 = _cm66.make_record("error", "code_error", "boom66", extra_field=float("nan"))
+        check("66f make_record 出口净化 NaN 并留痕替换数",
+              _rec66.get("extra_field") is None and _rec66.get("nonfinite_replaced") == 1,
+              "val=%r n=%r" % (_rec66.get("extra_field"), _rec66.get("nonfinite_replaced")))
+
+        _lp66 = os.path.join(TMP, "nonfinite66.jsonl")
+        with open(_lp66, "w", encoding="utf-8") as _f:
+            _f.write('{"id":"a","timestamp":"2026-10-01T00:00:00+08:00",'
+                     '"message":"x","score":NaN}\n')
+        _rs66 = _cm66.read_records(_lp66)
+        check("66g 读取出口净化 NaN（堵住「手改文件→读入→回写」链路）",
+              bool(_rs66) and _rs66[0].get("score") is None,
+              str(_rs66[0].get("score")) if _rs66 else None)
+        _p66b = os.path.join(TMP, "clean66.json")
+        _cm66.atomic_write_json(_p66b, {"a": 1, "b": [1.5, "s"], "c": {"d": None}})
+        with open(_p66b, "r", encoding="utf-8") as _f:
+            _back66 = json.load(_f)
+        check("66h 反向锁：完全干净的结构往返后逐字段不变",
+              _back66 == {"a": 1, "b": [1.5, "s"], "c": {"d": None}}, str(_back66))
+
         # 23 套件自身不得污染交付包（元断言）。
         # 缺陷背景：`py_compile.compile` 默认把 .pyc 写进 `<scripts>/__pycache__`，
         # 而 `PYTHONDONTWRITEBYTECODE` 对**显式编译 API 无效**——于是每次跑套件都会在
@@ -7889,7 +8098,9 @@ def main():
         # 交付包内会立刻出现 .pyc，本断言即红。
         _pkg_pyc23 = [os.path.join(dp, f) for dp, _dd, fs in os.walk(SKILL_DIR)
                       for f in fs if f.endswith(".pyc")]
-        # v1.10.10 扩展（2026-10-13）：原判据**只查 .pyc** —— 于是「测试在交付包内建目录」
+        # 2026-10-13 扩展（版本无关表述：该改动与 v1.10.9 同批落地，早于 v1.10.10，
+        # 原先标成 v1.10.10 是错的——注释里的版本号必须能被 CHANGELOG 对上账）：
+        # 原判据**只查 .pyc** —— 于是「测试在交付包内建目录」
         # 这类残留完全不被覆盖。实测：`61r` 的 auto_fix 用例未给 `--root`，每次跑套件都会
         # 在技能目录里真的建出 `sub/x/`，而 #23 与 `_verify_zip.py`（查的是 zip）都无感。
         # 现一并校验**顶层条目白名单**：交付包（源目录）顶层只允许这 8 项。

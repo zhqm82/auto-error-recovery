@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-错误记录器（auto-error-recovery 1.10.9 · error_logger 模块）- 记录错误、根因、反思，
+错误记录器（auto-error-recovery 1.11.2 · error_logger 模块）- 记录错误、根因、反思，
 支持主动自检和用户反馈捕获。
 
 注：本文件 docstring 中的版本号曾停留在各功能引入时的小版本（如 v0.6.0），

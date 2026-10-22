@@ -63,7 +63,14 @@ SOURCE_ONLY = ["CHANGELOG.md", "RELEASE.md", "LICENSE.txt", "test/run_all.py",
                # 判为「意外文件」而拒绝打包（这正是闸门该有的行为）。
                "test/stress_concurrency.py",
                # v1.9.1 新增：测试侧共用的临时目录回收出口（run_all 与 stress 共用一份实现）。
-               "test/_cleanup.py"]
+               "test/_cleanup.py",
+               # v1.11.1 新增：两件**验证工具**，同属源仓库工程文件，不进市场包。
+               # `smoke.py` —— 1.6 秒的关键路径冒烟（pre-commit 用，不是交付闸门）；
+               # `ab_run.py` + `ab_result.json` —— 能力 A/B 对照装置与其产物
+               # （用于上架材料的「差异化证据」，同样不该出现在运行时包里）。
+               "test/smoke.py",
+               "test/ab_run.py",
+               "test/ab_result.json"]
 
 # 上传闸门会因 .pyc / __pycache__ / 编辑器临时产物误报
 EXCLUDE_SUFFIX = {".pyc", ".pyo", ".pyd", ".swp", ".tmp", ".orig", ".rej"}

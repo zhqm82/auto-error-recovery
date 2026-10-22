@@ -1,0 +1,80 @@
+{
+  "kind": "capability_ab（非文案质量对照）",
+  "cases": 8,
+  "A": {
+    "persisted": true,
+    "structured": true,
+    "replayable": false,
+    "duplicate_detected": true,
+    "recallable": true,
+    "_evidence": {
+      "records_on_disk": 8,
+      "ids": 8,
+      "duplicate_true_positive": 1,
+      "duplicate_false_positive": 1,
+      "duplicate_flags": {
+        "c2": {
+          "of": "657168f60d89",
+          "similarity": 0.75
+        },
+        "c7": {
+          "of": "657168f60d89",
+          "similarity": 1.0
+        }
+      },
+      "query_ok": true,
+      "query_hits": 1,
+      "kb_added": true
+    }
+  },
+  "B": {
+    "persisted": false,
+    "structured": false,
+    "replayable": false,
+    "duplicate_detected": false,
+    "recallable": false,
+    "_evidence": {
+      "note": "无持久化载体，各项按结构定义为 False（非实测）"
+    }
+  },
+  "metrics": [
+    {
+      "metric": "persisted",
+      "desc": "错误是否被持久化落盘（可跨会话追溯）",
+      "A_with_skill": true,
+      "B_bare_model": false,
+      "delta": 1
+    },
+    {
+      "metric": "structured",
+      "desc": "关键结构化字段是否齐全（fingerprint/severity/root_cause/timestamp）",
+      "A_with_skill": true,
+      "B_bare_model": false,
+      "delta": 1
+    },
+    {
+      "metric": "replayable",
+      "desc": "是否存有**可重跑的命令**（有则 verify 能自动闭环）",
+      "A_with_skill": false,
+      "B_bare_model": false,
+      "delta": 0
+    },
+    {
+      "metric": "duplicate_detected",
+      "desc": "真实重复是否被识别",
+      "A_with_skill": true,
+      "B_bare_model": false,
+      "delta": 1
+    },
+    {
+      "metric": "recallable",
+      "desc": "后续是否能按报错原文召回既有经验",
+      "A_with_skill": true,
+      "B_bare_model": false,
+      "delta": 1
+    }
+  ],
+  "gained_metrics": 4,
+  "total_metrics": 5,
+  "caveat": "B 组四项按结构定义为 False（无持久化载体），不是实测得分；文案质量对照未做，需独立评审者。"
+}

@@ -895,6 +895,46 @@ def unencodable_note(n):
                                  "已替换为 U+FFFD。**内容未丢失，但已变形**。" % n)}
 
 
+def sanitize_nonfinite(obj, _depth=0, _state=None):
+    """把结构里的非有限浮点（`NaN` / `±Infinity`）替换为 `None`，返回 `(安全对象, 替换数)`。
+
+    为什么需要（v1.10.12）：Python 的 `json` **默认接受** `NaN` / `Infinity`，
+    但 RFC 8259 **不允许**它们——`json.loads` 认它们是 Python 方言。
+    本技能的产出物（`errors.jsonl` / `knowledge_base.json` / `export` / `report`）
+    定位是「给 Agent 消费的结构化事实源」，一旦写出 `{"x": NaN}`，
+    用 Go `encoding/json`、Rust `serde_json`、JS `JSON.parse` 的下游**直接解析失败**。
+    实测：`atomic_write_json(p, {"x": nan})` 落盘为 `"x": NaN`，严格解析器报
+    `non-standard NaN`。
+
+    与「容错解码」同一条口径：**能写的照写，写不了的必须点名**。
+    故替换成 `None`（合法的 JSON `null`，语义是「无值」，与 NaN「非数」最接近）
+    并返回计数，由调用方并入告警——**不静默改、也不让它流出去**。
+
+    深度上限 20：JSON 结构理论上无环，但脏数据/未来若传入自引用结构，
+    递归会爆栈。超限即原样返回该子树（不做无限深入）。
+
+    非有限值只可能是 float：`int` 无此问题，`decimal.Decimal('NaN')` 不是 float
+    （会被原样留在结构里，由序列化器自行处理）。
+    """
+    if _state is None:
+        _state = {"n": 0}
+    if isinstance(obj, float):
+        if obj != obj or obj == float("inf") or obj == float("-inf"):
+            _state["n"] += 1
+            return None, _state["n"]
+        return obj, _state["n"]
+    if _depth >= 20:
+        return obj, _state["n"]
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            out[k], _ = sanitize_nonfinite(v, _depth + 1, _state)
+        return out, _state["n"]
+    if isinstance(obj, (list, tuple)):
+        return [sanitize_nonfinite(v, _depth + 1, _state)[0] for v in obj], _state["n"]
+    return obj, _state["n"]
+
+
 def _mask(value, keep_head=0, keep_tail=0):
     """等长掩码：保留首尾各若干字符，其余替换为 *，**长度严格不变**。"""
     n = len(value)
@@ -997,7 +1037,16 @@ def make_record(kind, etype="", message="", no_redact=False, **extra):
         rec["redact_skipped"] = True   # 逃生阀留痕：跳过脱敏这件事本身必须可审计
     else:
         redact_record(rec)
-    return rec
+    # v1.10.12：构造出口净化非有限浮点。
+    # 放在**脱敏之后**：脱敏只处理字符串，与浮点无关，顺序不影响结果；
+    # 但放在 return 之前是唯一能保证「任何调用方拿到的记录都干净」的位置。
+    # 删除 records 经 `json.dumps` 成为 jsonl 行（不走 atomic_write_json），
+    # 若这里不净化，NaN 会绕过落盘消毒直接进文件。
+    _rec_clean, _nf = sanitize_nonfinite(rec)
+    if _nf:
+        # 留痕说明「这条记录里有几个值被降级成 null」，避免事后把 null 误读为「本来就没有」
+        _rec_clean["nonfinite_replaced"] = _nf
+    return _rec_clean
 
 
 def as_str(v, default=""):
@@ -1119,6 +1168,13 @@ def read_records(path=None):
                 if not isinstance(obj, dict):
                     quarantine_corrupt_line(p, line)
                     continue
+                # v1.10.12：读取出口也净化非有限浮点（`json.loads` 默认接受 NaN/Infinity）。
+                # 否则「手改过的文件里有 NaN → 读入内存 → 任何写路径再序列化」这条链
+                # 会把非标准 JSON 带到落盘产物上，而且**绕过** atomic_write_json 的消毒
+                # （errors.jsonl 走 json.dumps 成行，不经过它）。
+                # 这里不点名（读路径每行都说话会刷屏），只保证**内存里的记录是干净的**；
+                # 真正写入时的计数由 atomic_write_json / make_record 那两个出口负责。
+                obj, _ = sanitize_nonfinite(obj)
                 records.append(obj)
     except OSError as e:
         # 粘性：一次进程内只记第一次（同一命令可能读多次，反复刷屏没有信息增益）
@@ -1300,10 +1356,21 @@ def atomic_write_json(path, obj):
     """
     import json
     ensure_dir()
+    # v1.10.12：落盘前净化非有限浮点（理由见 sanitize_nonfinite）。
+    # 这里**不抛错**而选择「替换 + 点名」——与全库「脏数据不得崩、但有损必须点名」
+    # 的纪律一致；`allow_nan=False` 只作**兜底**：若它真的被触发，说明净化器漏了
+    # 某种形态（那就是我们自己的 bug，此时宁可响亮失败也不要写出非标准 JSON）。
+    obj, _nf = sanitize_nonfinite(obj)
+    if _nf:
+        try:
+            sys.stderr.write("[write] 有 %d 个非有限浮点值（NaN/Infinity）已替换为 null，"
+                             "否则会产出非标准 JSON：%s\n" % (_nf, path))
+        except Exception:
+            pass
     tmp = _tmp_name(path)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
+            json.dump(obj, f, ensure_ascii=False, indent=2, allow_nan=False)
         os.replace(tmp, path)
     except Exception:
         _cleanup_tmp(tmp)
@@ -1870,6 +1937,20 @@ def _env_float(name, default):
 # （读写改用 getattr(_LOCK_DEPTH, "n", 0)），否则锁会静默失效、表现为偶发的数据丢失。
 _LOCK_DEPTH = {"n": 0}
 
+# v1.10.10 新增：**当前进程实际持有的锁文件路径**，由 file_lock.acquire/release 维护。
+#
+# 为什么需要这个状态：`touch_lock()` 的心跳原先调 `_lock_path()` **现算**路径，
+# 而 `_lock_path()` 的 docstring 明写「每次现算，跟随当前 AER_DATA_DIR」——
+# 于是「持锁期间 AER_DATA_DIR 发生变化」（嵌套调用、测试夹具、宿主切换数据目录）
+# 时，心跳会去 utime 一个**别处**的路径：该文件不存在 → OSError → 返回 False，
+# 而**真正持有的那把锁的 mtime 一点没动**。
+# 后果是心跳彻底失效：长任务（大库 import / 慢盘）一旦超过 stale（默认 120s），
+# 另一个进程的 `_break_if_stale` 就会把这把**活锁**当崩溃残留删掉
+# → 两个进程同时进入写路径 → 覆盖写 → 记录/命中**静默丢失**（第一铁律）。
+# 与 `_LOCK_DEPTH` 同样取进程级：本锁的语义是「进程内重入 + 跨进程互斥」，
+# 不是「每线程一把」，故粒度一致才正确（将来引入线程并发时两处需一起改）。
+_HELD_LOCK_PATH = {"path": None}
+
 
 class LockTimeout(RuntimeError):
     """获取写锁超时。写路径宁可失败也不静默丢数据。"""
@@ -1881,8 +1962,30 @@ class file_lock:
     def __init__(self, timeout=None, stale=None):
         # 超时与陈旧阈值支持环境变量覆盖：默认 10s/120s 面向交互式使用，
         # 而 CI / 沙箱 / 压测需要更短的等待，不必为此改代码。
-        self.timeout = _env_float("AER_LOCK_TIMEOUT_SECONDS", LOCK_TIMEOUT_SECONDS) if timeout is None else timeout
-        self.stale = _env_float("AER_LOCK_STALE_SECONDS", LOCK_STALE_SECONDS) if stale is None else stale
+        #
+        # v1.10.10 修复（构造期静默接受脏类型）：旧实现直接赋值，传字符串 `"30"`
+        # 构造阶段毫无反应，直到 `acquire()` 里 `_time.time() + self.timeout` 才抛
+        # `TypeError: unsupported operand type(s) for +: 'float' and 'str'` ——
+        # 错误点离成因很远（调用方以为参数没问题）。实测我自己的探针第一次就把
+        # 路径当 timeout 传了进来，白排查一轮。
+        # 改为在**构造点**归一为 float 并校验非负；`None` 仍走环境变量/默认值。
+        def _num(v, default, name):
+            if v is None:
+                return default
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                raise ValueError("%s 必须是数值，实际收到 %r" % (name, v))
+            if f != f or f < 0:          # NaN 或负数
+                raise ValueError("%s 必须是非负数，实际收到 %r" % (name, v))
+            return f
+
+        self.timeout = _num(timeout,
+                            _env_float("AER_LOCK_TIMEOUT_SECONDS", LOCK_TIMEOUT_SECONDS),
+                            "timeout")
+        self.stale = _num(stale,
+                          _env_float("AER_LOCK_STALE_SECONDS", LOCK_STALE_SECONDS),
+                          "stale")
         self.path = None
         self.held = False     # 本实例是否真的持锁：release 的唯一依据
 
@@ -2015,6 +2118,9 @@ class file_lock:
             self.held = True
             # 重入时本实例没有自己的 path，指向当前实际持有者，便于释放阶段比对
             self.path = self.path or _lock_path()
+            # v1.10.10：重入**不得覆盖**已记录的实际持锁路径（外层才是真持锁者）
+            if not _HELD_LOCK_PATH["path"]:
+                _HELD_LOCK_PATH["path"] = self.path
             return True
         ensure_dir()
         self.path = _lock_path()
@@ -2023,6 +2129,7 @@ class file_lock:
             if self._try_create():
                 _LOCK_DEPTH["n"] = 1
                 self.held = True
+                _HELD_LOCK_PATH["path"] = self.path   # v1.10.10：记住真正持有的那把
                 return True
             self._break_if_stale()
             if _time.time() >= deadline:
@@ -2043,6 +2150,20 @@ class file_lock:
         _LOCK_DEPTH["n"] = max(_LOCK_DEPTH["n"] - 1, 0)
         if _LOCK_DEPTH["n"] == 0 and self.path:
             _release_lock_file(self.path)
+            # v1.10.10：最后一把锁释放后才清空「实际持有路径」——
+            # 顺序刻意如此：先释放文件，再清状态；反过来的话中途异常会让状态说
+            # 「已无锁」而文件还在（虽不影响正确性，但会让 touch_lock 的判据失真）。
+            _HELD_LOCK_PATH["path"] = None
+
+    def touch(self):
+        """刷新**本实例持有的那把锁**的 mtime（心跳）。未持锁时返回 False。"""
+        if not self.held or not self.path:
+            return False
+        try:
+            os.utime(self.path, None)
+            return True
+        except OSError:
+            return False
 
     def __enter__(self):
         self.acquire()
@@ -2305,8 +2426,17 @@ def touch_lock():
     """
     if _LOCK_DEPTH["n"] <= 0:
         return False
+    # v1.10.10 修复（心跳刷错对象 → 互斥静默失效）：
+    # 必须刷**实际持有的那把锁**，不能 `_lock_path()` 现算。
+    # 实测：持锁后把 AER_DATA_DIR 指向另一个目录，旧实现返回 False 且
+    # **原锁 mtime 完全没动** —— 长任务一旦超过 stale 就会被别的进程当残留抢走。
+    # 路径缺失时**不猜**：宁可返回 False 让调用方看见失败，
+    # 也不要再刷一个「看起来像」的路径（这正是本 bug 的成因）。
+    _p = _HELD_LOCK_PATH["path"]
+    if not _p:
+        return False
     try:
-        os.utime(_lock_path(), None)
+        os.utime(_p, None)
         return True
     except OSError:
         return False
