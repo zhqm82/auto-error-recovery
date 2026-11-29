@@ -620,7 +620,7 @@ def run_suite(env):
         link_value = parse(link_cp)
         check("N5 create refuses source links before publishing",
               link_cp.returncode == 2 and link_value.get("failures", [{}])[0].get("code")
-              == "SOURCE_LINK_OR_REPARSE" and not list(link_out.iterdir()),
+              == "INPUT_LINK_OR_REPARSE" and not list(link_out.iterdir()),
               {"mode": "real_cli_symlink", "rc": link_cp.returncode, "value": link_value})
     else:
         # Exercise the product's real traversal entry points even where the host
