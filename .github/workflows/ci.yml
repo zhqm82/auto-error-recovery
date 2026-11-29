@@ -1,0 +1,64 @@
+name: Windows tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: auto-error-recovery
+    env:
+      HOME: ${{ github.workspace }}\.ci-home
+      USERPROFILE: ${{ github.workspace }}\.ci-home
+      TEMP: ${{ github.workspace }}\.ci-tmp
+      TMP: ${{ github.workspace }}\.ci-tmp
+      AER_DATA_DIR: ${{ github.workspace }}\.ci-data
+      AER_RELEASE_RESTORE_SNAPSHOT: ${{ github.workspace }}\.ci-output\release-restore.out
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Create isolated directories
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:HOME, $env:TEMP, $env:AER_DATA_DIR, "$env:GITHUB_WORKSPACE\.ci-output" | Out-Null
+
+      - name: Check release ZIP integrity
+        run: |
+          python -c "import zipfile; from pathlib import Path; zips=sorted(Path('../dist').glob('auto-error-recovery-1.15.0*.zip')); assert len(zips)==2; assert all(zipfile.ZipFile(p).testzip() is None for p in zips); print('ZIP CRC checks passed:', len(zips))"
+
+      - name: Run main regression suite
+        run: python -B -u test/run_all.py
+
+      - name: Run release restore suite
+        run: python -B -u test/release_restore.py
+
+      - name: Run quick concurrency stress test
+        run: python -B -u test/stress_concurrency.py --quick
+
+      - name: Upload test snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-restore-snapshot
+          path: .ci-output/release-restore.out
+          if-no-files-found: ignore
