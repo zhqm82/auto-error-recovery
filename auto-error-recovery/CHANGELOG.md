@@ -108,6 +108,8 @@
 
 **第四十二轮发布恢复检查产品化**：把经过两轮真实产物试用的恢复检查工具正式纳入源交付与本地维护副本，市场运行时包保持不变。
 
+- Windows 锁持有者存活检查改用只读进程查询，避免 `os.kill(pid, 0)` 把信号 0 当作 `CTRL_C_EVENT` 而中断整个进程组。
+
 - 新增源专用 `tools/release_restore.py`：`create` 快照 `repo/`、`data/`、`review.json`、`evidence/`、`proofs/`，生成 ZIP/TAR 与归档外 manifest；`check` 按 manifest 的字节数和 SHA-256 唯一确定归档种类，严格解包到私有暂存区，检查 Git 自包含性，并依次运行 assemble → verify → audit → index → diff 五道语义闸门。
 - 新增独立 `test/release_restore.py`：64 项检查单独报告，不并入 987 项主回归；覆盖归档格式、成员安全、manifest 绑定、资源上限、Git 边界、证明链、输入不变、清理失败、报告不覆盖发布与并发创建。
 - 安全边界明确：manifest 是调用者声明的期望值，不是数字签名；`check` 不是沙箱，包根 Python 与宿主 PATH 上的 Python/Git 必须可信；不执行 proof、review 或证据中记录的命令。

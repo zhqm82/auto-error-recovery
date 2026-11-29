@@ -3347,41 +3347,48 @@ def _read_lock_pid(path):
 
 
 def _pid_alive(pid):
-    """判定进程是否仍存活；无法判定时返回 True（保守假设存活，宁可不抢占）。
-
-    为什么需要它（v1.9.18）：锁的陈旧判定此前只看 mtime，崩溃进程遗留的锁会阻塞
-    全部写入整整 120 秒——审计过程中实测到「连续多次写操作全部 10s 超时」，
-    而持有者进程早已不存在。pid 本就写在锁文件里，只是从未被用于存活判定。
-
-    平台差异（实测得出，务必按此实现）：
-      · POSIX：os.kill(pid, 0) 对不存在的进程抛 ProcessLookupError（ESRCH）；
-        对存在但无权访问的进程抛 PermissionError（EACCES）→ 应判为**存活**。
-      · Windows（本技能的主战场，实测 errno 如下）：
-          不存在的 pid   → OSError EINVAL(22)   ← 不是 ProcessLookupError！
-          受保护的系统 pid → OSError EACCES(13)  → 存活
-          存在的普通进程  → 无异常
-        因此**不能**只看 ProcessLookupError：在 Windows 上那样会把死进程判成活的，
-        加速判据永远不生效（这正是本函数第一版的实际失效原因，已实测复现）。
-
-    结论：把 EINVAL 与 ProcessLookupError 一并视为「不存在」，其余 OSError 视为「存活」。
-    EINVAL 在 POSIX 语义下确实可能表示「信号非法」，但此处 signal 恒为 0（合法），
-    故 EINVAL 只可能来自「pid 不存在」这一种平台解释。
-    """
+    """判定进程是否仍存活；无法判定时返回 True（保守假设存活，宁可不抢占）。"""
     if pid <= 0:
         return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError as e:
-        # Windows：不存在的 pid 报 EINVAL；POSIX：不存在报 ESRCH(已由上面捕获)
-        if getattr(e, "errno", None) == errno.EINVAL:
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
             return False
-        # EACCES / EPERM：进程存在但无权限访问 → 存活（保守）
+        except OSError as exc:
+            return getattr(exc, "errno", None) not in (errno.ESRCH, errno.EINVAL)
+        except Exception:
+            return True
         return True
-    except Exception:
+
+    if pid > 0xFFFFFFFF:
         return True
-    return True
+
+    # Windows 的信号 0 是 CTRL_C_EVENT，os.kill(pid, 0) 会中断进程组而不是探测。
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    get_exit_code = kernel32.GetExitCodeProcess
+    get_exit_code.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    get_exit_code.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    handle = open_process(0x1000, False, pid)
+    if not handle:
+        return ctypes.get_last_error() == 5
+    try:
+        exit_code = wintypes.DWORD()
+        if not get_exit_code(handle, ctypes.byref(exit_code)):
+            return True
+        return exit_code.value == 259
+    finally:
+        close_handle(handle)
 
 
 def _read_lock_owner(path):
