@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}} — {{DATE}}</title>
+<style>
+  :root{--bg:#fff;--fg:#2C2C2A;--muted:#5F5E5A;--line:#D3D1C7;--accent:#185FA5;--warn:#854F0B}
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 20px;background:var(--bg);color:var(--fg);
+       font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:880px;margin:0 auto}
+  h1{font-size:20px;font-weight:500;margin:0 0 4px}
+  h2{font-size:15px;font-weight:500;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:20px}
+  .cards{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 4px}
+  .card{flex:1 1 140px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .card .k{font-size:12px;color:var(--muted)}
+  .card .v{font-size:18px;font-weight:500;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+  .muted{color:var(--muted)}
+  .sev{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;border:1px solid var(--line)}
+  .sev-critical{color:#791F1F;background:#FCEBEB;border-color:#F09595}
+  .sev-high{color:#854F0B;background:#FAEEDA;border-color:#EF9F27}
+  .sev-medium{color:#185FA5;background:#E6F1FB;border-color:#85B7EB}
+  .sev-low{color:#5F5E5A;background:#F1EFE8}
+  .sev-unknown{color:var(--muted)}
+  .foot{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);
+        color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>{{TITLE}}</h1>
+  <div class="sub">统计日期 {{DATE}} ｜ 周期 {{DAYS}} 天 ｜ 生成于 {{GENERATED_AT}}</div>
+
+  <div class="cards">
+    <div class="card"><div class="k">总记录</div><div class="v">{{TOTAL}}</div></div>
+    <div class="card"><div class="k">未解决</div><div class="v">{{UNRESOLVED}}</div></div>
+    <div class="card"><div class="k">高严重度</div><div class="v">{{HIGH_SEV}}</div></div>
+    <div class="card"><div class="k">低质量反思</div><div class="v">{{LOW_QUALITY}}</div></div>
+  </div>
+
+  <h2>构成与分布</h2>
+  <table>
+    <tr><th style="width:120px">按类型</th><td>{{BY_KIND}}</td></tr>
+    <tr><th>严重度</th><td>{{SEVERITY}}</td></tr>
+    <tr><th>知识库</th><td>{{KB}}</td></tr>
+  </table>
+
+  <h2>效果度量（自进化证据）</h2>
+  <div class="cards">
+    <div class="card"><div class="k">复发率</div><div class="v">{{M_REPEAT}}</div></div>
+    <div class="card"><div class="k">假修复率</div><div class="v">{{M_REGRESSION}}</div></div>
+    <div class="card"><div class="k">MTTR</div><div class="v">{{M_MTTR}}</div></div>
+    <div class="card"><div class="k">解决率</div><div class="v">{{M_RESOLUTION}}</div></div>
+  </div>
+  <p class="muted">{{METRIC_NOTE}}</p>
+  <table>
+    <tr><th style="width:150px">未解决加权</th><td>{{M_WEIGHTED_OPEN}}</td></tr>
+    <tr><th>知识库杠杆</th><td>{{M_KB_LEVERAGE}}</td></tr>
+  </table>
+
+  <h2>每日记录数（趋势）</h2>
+  {{CHART}}
+
+  <h2>根因分布与改进方向</h2>
+  <table>
+    <tr><th style="width:150px">根因</th><th style="width:60px">次数</th><th>改进方向</th></tr>
+    {{ROWS_ROOT_CAUSE}}
+  </table>
+
+  <h2>未解决项</h2>
+  <table>
+    <tr><th style="width:110px">ID</th><th style="width:110px">类型</th><th>摘要</th></tr>
+    {{ROWS_UNRESOLVED}}
+  </table>
+
+  <h2>时间线（按发生顺序）</h2>
+  <table>
+    <tr><th style="width:170px">时间</th><th style="width:80px">严重度</th>
+        <th style="width:110px">类型</th><th>摘要</th><th style="width:80px">状态</th></tr>
+    {{ROWS_TIMELINE}}
+  </table>
+
+  <div class="foot">由 auto-error-recovery 生成 · 单文件报告，不依赖任何外部资源</div>
+</div>
+</body>
+</html>
