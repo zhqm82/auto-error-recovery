@@ -2822,7 +2822,18 @@ def _symlink_escape_reason(parent, root):
     （os.path.islink 对真实软链也返回 False），本函数天然放行——逃逸攻击
     在该环境无从成立，判定交由 commonpath 处理普通越界。
     """
+    def _path_key(path):
+        p = os.path.realpath(os.path.abspath(path))
+        if os.name == "nt":
+            if p.startswith("\\\\?\\UNC\\"):
+                p = "\\\\" + p[8:]
+            elif p.startswith("\\\\?\\"):
+                p = p[4:]
+            p = os.path.normcase(p)
+        return p
+
     root_real = os.path.realpath(os.path.abspath(root))
+    root_key = _path_key(root_real)
     target_abs = os.path.abspath(os.path.join(root_real, parent))
     try:
         rel = os.path.relpath(target_abs, root_real)
@@ -2849,12 +2860,12 @@ def _symlink_escape_reason(parent, root):
             except OSError:
                 return f"无法读取符号链接 {cand}"
             new_base = os.path.abspath(link if os.path.isabs(link) else os.path.join(cur, link))
-            key = os.path.realpath(new_base)
+            key = _path_key(new_base)
             if key in seen:
                 return f"符号链接环 {cand}"
             seen.add(key)
             try:
-                if os.path.commonpath([new_base, root_real]) != root_real:
+                if os.path.commonpath([key, root_key]) != root_key:
                     return f"符号链接 {cand} 指向允许范围之外 {new_base}"
             except ValueError:
                 return f"符号链接 {cand} 路径非法"

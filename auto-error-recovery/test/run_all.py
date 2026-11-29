@@ -1928,6 +1928,7 @@ def main():
         # 确定性模拟软链（与运行环境无关）：让 common 把 root/evil 当作指向 outside 的软链
         _orig_islink = _common.os.path.islink
         _orig_readlink = _common.os.readlink
+        _sim_prefix = "\\\\?\\" if os.name == "nt" else ""
 
         def _fake_islink(path):
             if os.path.abspath(path) == os.path.abspath(os.path.join(_root, "evil")):
@@ -1936,7 +1937,7 @@ def main():
 
         def _fake_readlink(path):
             if os.path.abspath(path) == os.path.abspath(os.path.join(_root, "evil")):
-                return _outside
+                return _sim_prefix + _outside
             return _orig_readlink(path)
 
         _common.os.path.islink = _fake_islink
@@ -1955,7 +1956,7 @@ def main():
 
             def _fake_readlink2(path):
                 if os.path.abspath(path) == os.path.abspath(_good_link):
-                    return _inner2
+                    return _sim_prefix + _inner2
                 return _orig_readlink(path)
 
             _common.os.path.islink = _fake_islink2

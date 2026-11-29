@@ -1,0 +1,9 @@
+# 本仓库的发布树（auto-error-recovery/）与它的发布包都以 **LF** 为唯一行尾：
+# 包内 PACKAGE-MANIFEST 记的是逐文件 sha256、第八轮起的验收口径是「工作树 == 已安装副本
+# 逐字节一致」，而本机 `core.autocrlf=true` 会让任何一次 `git checkout` 把树里的文件还成
+# CRLF（本轮实测：全新克隆出来的 scripts/common.py 2404 行全部带 \r\n，SKILL.md 同样）。
+# 那一次检出就能同时打断「包内哈希」与「副本逐字节」两条不变量，而且不打任何招呼。
+# 因此这里显式钉死：文本一律以 LF 检出，不做 CRLF 转换。
+* text=auto eol=lf
+*.zip binary
+*.png binary
