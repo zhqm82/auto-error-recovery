@@ -42,9 +42,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path $env:HOME, $env:TEMP, $env:AER_DATA_DIR, "$env:GITHUB_WORKSPACE\.ci-output" | Out-Null
 
-      - name: Check release ZIP integrity
-        run: |
-          python -c "import zipfile; from pathlib import Path; zips=sorted(Path('../dist').glob('auto-error-recovery-1.15.0*.zip')); assert len(zips)==2; assert all(zipfile.ZipFile(p).testzip() is None for p in zips); print('ZIP CRC checks passed:', len(zips))"
+      - name: Verify release ZIP contents
+        run: python -B ../.github/scripts/verify_release_zips.py
 
       - name: Run main regression suite
         run: python -B -u test/run_all.py
