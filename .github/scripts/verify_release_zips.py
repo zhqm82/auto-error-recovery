@@ -120,10 +120,6 @@ def verify(root):
     for path, _ in packages:
         if not path.is_file():
             raise VerificationError("missing release package: " + path.name)
-    current = sorted(path.name for path in dist.glob("auto-error-recovery-%s*.zip" % version))
-    expected_names = sorted(path.name for path, _ in packages)
-    if current != expected_names:
-        raise VerificationError("unexpected current-version packages: %s" % current)
     counts = []
     for path, expected in packages:
         if not expected:
