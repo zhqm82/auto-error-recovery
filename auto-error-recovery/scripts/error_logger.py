@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-错误记录器（auto-error-recovery 1.11.2 · error_logger 模块）- 记录错误、根因、反思，
+错误记录器（auto-error-recovery 1.11.3 · error_logger 模块）- 记录错误、根因、反思，
 支持主动自检和用户反馈捕获。
 
 注：本文件 docstring 中的版本号曾停留在各功能引入时的小版本（如 v0.6.0），
-与包版本 1.9.10 不对应，易误导阅读者；现统一以包版本为准，历史小版本演进见 CHANGELOG.md。
+易误导阅读者；现统一以本文件首行的包版本为准，历史小版本演进见 CHANGELOG.md。
 
 新增（v0.5.0，合并自豆包版）：
   - delete / purge：按 id 或条件清理记录（带 --dry-run 预览）

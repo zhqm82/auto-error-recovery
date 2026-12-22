@@ -5521,12 +5521,23 @@ def main():
             "CHANGELOG 索引首行": _ver58(_cl_md, r"\[v([0-9.]+)\]\(#v[0-9]+\) \|"),
             "version_notes 正式发布版": _ver58(_vn_md, r"正式发布版 `([0-9.]+)`"),
         }
+        # v1.11.3 借鉴下游 qoder 的断言 218：脚本 docstring 里除首行的
+        # `auto-error-recovery X · ` 之外，还出现过「包版本为 X」这类**现状表述**
+        # （5 个脚本的「注」段曾写死 `1.9.10`，而包版本早已 1.11.x）。
+        # 该漂移长期未被本条捕获 —— 原判据只取**首个**匹配（首行），覆盖不到第二处；
+        # 且 `_bump.py` 的对应规则只在「文本已等于当前版本」时才命中 → 一旦落后即自我锁定。
+        # 现把两种形态一并纳入载体集合：任一与 SSOT 不符即转红。
+        # （正则形态取自 qoder 218：`auto-error-recovery\s+(X)|包版本为\s+(X)`。）
+        _pkgver58 = re.compile(r"包版本为\s*([0-9.]+)|与包版本\s*([0-9.]+)\s*不对应")
         for _fn58 in sorted(os.listdir(SCRIPTS)):
             if _fn58.endswith(".py"):
-                _v58 = _ver58(os.path.join(SCRIPTS, _fn58),
-                              r"auto-error-recovery ([0-9.]+) · ")
+                _src58 = _rd58(os.path.join(SCRIPTS, _fn58))
+                _v58 = re.search(r"auto-error-recovery ([0-9.]+) · ", _src58)
                 if _v58 is not None:
-                    _car58["scripts/" + _fn58] = _v58
+                    _car58["scripts/" + _fn58] = _v58.group(1)
+                for _i58, _m58 in enumerate(_pkgver58.finditer(_src58)):
+                    _pv58 = _m58.group(1) or _m58.group(2)
+                    _car58["scripts/%s 注段#%d" % (_fn58, _i58 + 1)] = _pv58
         _bad58 = {k: v for k, v in _car58.items() if v != _ssot58}
         # ⚠️ 防止本条退化成「**半装饰性断言**」（下游 218 在 v1.6.5 升级过同一处）：
         # 脚本 docstring 若**全部**丢掉版本号，`_car58` 里就一个 scripts/ 项都没有，

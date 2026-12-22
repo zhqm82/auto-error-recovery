@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-修复经验知识库（auto-error-recovery 1.11.2 · knowledge_base 模块）- 支持去重、命中率排序、
+修复经验知识库（auto-error-recovery 1.11.3 · knowledge_base 模块）- 支持去重、命中率排序、
 过时标记和定期维护。
 
 注：本文件 docstring 曾以 v0.3.0 标注，那是该模块最近一次功能变更的小版本；
-包版本为 1.9.10，历史小版本演进见 CHANGELOG.md。
+包版本以本文件首行的 `auto-error-recovery <版本>` 标注为准，历史小版本演进见 CHANGELOG.md。
 
 新增（v0.3.0，合并自豆包版）：
   - export / import：JSON/CSV 导出导入（merge 合并去重 / replace 替换）

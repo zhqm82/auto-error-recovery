@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-自我审查与回顾引擎（auto-error-recovery 1.11.2 · self_review 模块）- 交付前自检、定期回顾、
+自我审查与回顾引擎（auto-error-recovery 1.11.3 · self_review 模块）- 交付前自检、定期回顾、
 知识过时检测。
 
 注：本文件 docstring 曾以 v0.3.0 标注，那是该模块最近一次功能变更的小版本；
-包版本为 1.9.10，历史小版本演进见 CHANGELOG.md。
+包版本以本文件首行的 `auto-error-recovery <版本>` 标注为准，历史小版本演进见 CHANGELOG.md。
 
 新增（v0.3.0）：
   - report --keep N：报告轮转，保留最近 N 份（数据增长治理，避免 reports/ 无限堆积）

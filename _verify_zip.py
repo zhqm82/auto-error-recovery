@@ -33,6 +33,18 @@ _QV_ROOTS = [
     os.path.expanduser("~/.workbuddy-ai/app"),
 ]
 _QV_CANDIDATES = [os.path.join(_b, _QV_REL) for _b in _QV_ROOTS if _b]
+# ⚠️ 2026-12-22：应用升级后官方校验器**换了落点** —— 从 `resources/app.asar.unpacked/...`
+#    迁到**用户数据目录**的「技能工作区」`.skills/skill-creator-for-work/scripts/`。
+#    实测：`C://Program Files\WorkBuddyAI` 下只剩 `version` 文件，原路径已不存在。
+_QV_EXTRA = [
+    os.path.expanduser(
+        r"~\AppData\Local\DoubaoWork\User Data\Default\.doubaowork\agent_mode"
+        r"\workspace\.skills\skill-creator-for-work\scripts\quick_validate.py"),
+    os.path.expanduser(
+        r"~\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode"
+        r"\workspace\.skills\skill-creator-for-work\scripts\quick_validate.py"),
+]
+_QV_CANDIDATES = _QV_CANDIDATES + _QV_EXTRA
 QV = next((_p for _p in _QV_CANDIDATES if os.path.exists(_p)), "")
 ALLOWED_TOP = {"SKILL.md", "references", "scripts", "templates"}
 REQUIRED_FIELDS = ["name", "description", "description_zh", "description_en",

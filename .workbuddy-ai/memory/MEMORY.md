@@ -2,16 +2,18 @@
 
 > 只留**跨会话有价值**的内容；逐轮细节见 `.workbuddy-ai/memory/YYYY-MM-DD.md` 与 `CHANGELOG.md`（唯一权威）。
 
-## 项目定位
-`auto-error-recovery` —— WorkBuddy/Craft 技能包（错误捕获 → 根因归因 → 经验库 → 交付前自检 → 定期回顾）。
-- **当前版本 `1.10.9`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **577/577**。
-- 交付包 `Desktop/auto-error-recovery/auto-error-recovery/`（20 文件）；市场包 = 14 文件最小集。
-- 镜像 `~/.workbuddy-ai/skills/auto-error-recovery/`，改动后必须 `diff -r --brief` = IDENTICAL。
-
-## 工作目录约定（2026-09-26 用户明确）
-**工作目录 = `C:\Users\steven\Desktop\auto-error-recovery`**，所有工作必须在该目录内完成。
+## ⛔ 工作目录（最高优先级 · 2026-12-22 用户再次明确「固定在记忆里」）
+**所有工作必须在 `C:\Users\steven\Desktop\auto-error-recovery` 内完成**（2026-09-26 首次明确）。
 - **例外 1（规定动作）**：完成后把工作目录**单向**同步到本地已安装技能；同步后 `diff -r --brief` 验证。
 - **例外 2（用户批准）**：经用户指名的外部路径「**只读**分析」——仅读、禁写；结论只落盘在工作目录；收尾须验证被分析目录零改动（md5 + mtime + 文件数）并声明。
+
+## 项目定位
+`auto-error-recovery` —— WorkBuddy/Craft 技能包（错误捕获 → 根因归因 → 经验库 → 交付前自检 → 定期回顾）。
+- **当前版本 `1.11.3`**（SSOT = `SKILL.md` frontmatter `version`，SemVer 三段式）；断言基线 **597/597**。
+- 交付包 `Desktop/auto-error-recovery/auto-error-recovery/`（20 文件）；市场包 = 14 文件最小集。
+- 镜像：**现行 `~/.workbuddy/skills/auto-error-recovery/`**（2026-10-22 起；旧 `~/.workbuddy-ai/skills/` 已停更在 1.10.9）。
+  改动后必须 `diff -r --brief` = IDENTICAL。
+- 记忆目录：本文件在 `.workbuddy-ai/memory/`；另有 `.workbuddy/memory/`（**每周健康巡检**的日志，只读巡检、不改源）。
 
 ### `.workbuddy-ai/` 的定性（用户裁决）
 **是「项目资产」，不是工具缓存** → **不得删除**；版本控制**不得 gitignore 排除**（下游 qoder 排除它——我们不采纳）。

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-错误分析器（auto-error-recovery 1.11.2 · error_analyzer 模块）- 对错误信息进行分类、
+错误分析器（auto-error-recovery 1.11.3 · error_analyzer 模块）- 对错误信息进行分类、
 提取关键信息，并给出初步修复策略建议。
 
 注：本文件 docstring 曾以 v0.2.0 标注，那是该模块最近一次功能变更的小版本；
-包版本为 1.9.10，历史小版本演进见 CHANGELOG.md。
+包版本以本文件首行的 `auto-error-recovery <版本>` 标注为准，历史小版本演进见 CHANGELOG.md。
 
 用法:
   python error_analyzer.py analyze --message "<error msg>" [--tool <tool>] [--output json|text]

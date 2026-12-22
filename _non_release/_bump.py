@@ -154,11 +154,10 @@ def build_rules(fv, tv, bf, bt, dt):
         rules.append(("scripts/" + s,
                       "auto-error-recovery %s · " % fv,
                       "auto-error-recovery %s · " % tv, 1))
-    for s in SCRIPTS:
-        # 有的写「包版本为 X，」有的写「与包版本 X 不对应，」
-        rules.append(("scripts/" + s, "包版本为 %s，" % fv, "包版本为 %s，" % tv, None))
-        rules.append(("scripts/" + s, "与包版本 %s 不对应" % fv,
-                      "与包版本 %s 不对应" % tv, None))
+    # v1.11.3：原先这里还有两条「包版本为 X，」/「与包版本 X 不对应」的规则 —— 已删除。
+    # 它们**只在文本已等于当前版本时才命中**（且 expect=None 静默跳过），一旦某次升版漏改
+    # 就自我锁定、永远追不上（实测：5 个脚本的「注」段写死 1.9.10 长达 10 个版本无人发现）。
+    # 现「注」段已改为**版本无关**表述，且 `58a` 会扫描任何「包版本为 X」形态并比对 SSOT。
 
     return rules, dt
 
