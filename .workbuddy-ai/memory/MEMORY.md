@@ -148,6 +148,10 @@
 - `.gitignore` 排除 `dist/`、`*.zip`、`__pycache__/`、`*.pyc`、`_refactor_bak/`；
   **刻意不排除 `.workbuddy-ai/`**（项目资产，用户裁决）。
 - **回滚基准从此是 git**（此前靠手工 `cp -r` 快照 —— 一次 SIGTERM 就残留过注入）。
+- **远端 GitHub（2026-12-22 用户提供）**：`https://github.com/zhqm82/auto-error-recovery`
+  · 远端 `main` = **qoder 线**（公开产品版，1.15.0，29 文件，起点 `ec9aab7` 快照）—— 与本地**无共同祖先**；
+  · 本地 `master`（WorkBuddy 线，1.11.3）已推到 **`origin/workbuddy`**（分支映射：`master -> workbuddy`，并设了 upstream）；
+  · ⚠️ **不要对 `main` 做 force push**（会丢 1.15.x 历史与 `v1.15.0` 标签）。
 
 ## 工作流约定
 - 报告类产出写在**项目根**，**不入交付包**。
