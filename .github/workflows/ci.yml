@@ -52,19 +52,16 @@ jobs:
       # 失败时把每条 [FAIL] 行输出为 ::error::（GitHub 注释）——
       # 日志需管理员权限才能下载，而注释是公开可读的，便于定位 runner 特有的失败。
       - name: Run main regression suite (597)
+        shell: bash
         run: |
+          set +e
           python -B -u test/run_all.py > run_all.log 2>&1
-          $rc = $LASTEXITCODE
-          Get-Content run_all.log -Tail 25
-          if ($rc -ne 0) {
-            $fails = Select-String -Path run_all.log -Pattern '^\[FAIL\]'
-            $lines = if ($fails) { @($fails | ForEach-Object { $_.Line }) } else { @(Get-Content run_all.log -Tail 20) }
-            foreach ($ln in $lines) { Write-Output "::error::$ln" }
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## run_all failed ($($lines.Count) lines)"
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
-            foreach ($ln in $lines) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $ln }
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
-          }
+          rc=$?
+          tail -25 run_all.log
+          if [ "$rc" -ne 0 ]; then
+            grep '^\[FAIL\]' run_all.log | while IFS= read -r ln; do echo "::error::$ln"; done
+            { echo '## run_all failed'; echo '```'; tail -20 run_all.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $rc
 
       - name: Run quick concurrency stress test
