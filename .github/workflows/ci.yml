@@ -49,8 +49,17 @@ jobs:
         run: python -B -u test/smoke.py
 
       # 交付闸门：597 项确定性断言（契约锁）
+      # 失败时把每条 [FAIL] 行输出为 ::error::（GitHub 注释）——
+      # 日志需管理员权限才能下载，而注释是公开可读的，便于定位 runner 特有的失败。
       - name: Run main regression suite (597)
-        run: python -B -u test/run_all.py
+        run: |
+          python -B -u test/run_all.py > run_all.log 2>&1
+          $rc = $LASTEXITCODE
+          Get-Content run_all.log -Tail 25
+          if ($rc -ne 0) {
+            Select-String -Path run_all.log -Pattern '^\[FAIL\]' | ForEach-Object { Write-Host "::error::$($_.Line)" }
+          }
+          exit $rc
 
       - name: Run quick concurrency stress test
         run: python -B -u test/stress_concurrency.py --quick
