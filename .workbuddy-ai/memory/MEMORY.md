@@ -16,9 +16,11 @@
 - 记忆目录：本文件在 `.workbuddy-ai/memory/`；另有 `.workbuddy/memory/`（**每周健康巡检**日志，只读、不改源）。
 - **`.workbuddy-ai/` 是「项目资产」**（用户裁决）→ 不得删除；**不得 gitignore 排除**。
 
-## 相关技能：`verification-discipline`（v1.2.0，用户级）
+## 相关技能：`verification-discipline`（v1.3.0，用户级）
 「验证」本身可信的纪律（反向证明 / 同类缺陷全库扫 / 矩阵探针含 CLI 层 / 确定性产物 / 装置时效）。
 **每轮把新方法论沉淀进去**；⚠️ 未修改 `pre-listing-audit`（用户策展技能）。
+v1.3.0 新增（2026-12-28）：§5.6 元断言三类盲区（只取首个匹配 / 规则自我锁定 / 载体类别漏项）、
+§5.7 诊断通道也要反向验证（`Write-Host "::error::"` 不产生注解）、§5.8 套件自身副产物是污染源（顶层条目白名单）。
 
 ## 两条线：本仓库 vs qoder
 - **本线（WorkBuddy 线）**：`1.11.3` / **597 断言**，本仓库 `master` → `origin/workbuddy`。
@@ -27,6 +29,9 @@
   · GitHub 远端 `main` = **qoder 线 1.15.0**；`workbuddy` 分支 = 本线。
   · ⚠️ **不要对 `main` 做 force push**（会丢 1.15.x 历史与 `v1.15.0` 标签）。
   · 已借鉴：`58a` 的「包版本」正则（取自 qoder 218）；`README` / CI 结构。
+  · **P5 证明链（proof_assembly/regression_proof/release_restore，4013 行）评估后不移植**：定位是审计级证据核验、
+    成本 28% 脚本体量；本线用反向证明纪律 + `metrics`（regression_rate/kb_leverage）等价覆盖。
+    结论与数据见 `_non_release/P5_PROOF_CHAIN_EVAL_2026-12-28.md`。
 
 ## 硬约束（任何改动都不得违反）
 1. **版本号正常递增**（minor=新功能 / patch=修缺陷）；SSOT = `SKILL.md` frontmatter。⚠️ 作为**数值**的 `1.0`（如 `decay_weight` 回落值）**不是版本号**；历史标记（「v1.0.0 修复（M-4）」）也不得改。
