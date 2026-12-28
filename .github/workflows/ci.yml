@@ -57,7 +57,13 @@ jobs:
           $rc = $LASTEXITCODE
           Get-Content run_all.log -Tail 25
           if ($rc -ne 0) {
-            Select-String -Path run_all.log -Pattern '^\[FAIL\]' | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            $fails = Select-String -Path run_all.log -Pattern '^\[FAIL\]'
+            if ($fails) {
+              $fails | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            } else {
+              # 没有任何 [FAIL] 行 → 多半是**中途崩溃**：把日志尾部（含 traceback）贴出来
+              Get-Content run_all.log -Tail 15 | ForEach-Object { Write-Host "::error::$_" }
+            }
           }
           exit $rc
 
