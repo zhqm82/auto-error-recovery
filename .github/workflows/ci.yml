@@ -58,12 +58,12 @@ jobs:
           Get-Content run_all.log -Tail 25
           if ($rc -ne 0) {
             $fails = Select-String -Path run_all.log -Pattern '^\[FAIL\]'
-            if ($fails) {
-              $fails | ForEach-Object { Write-Host "::error::$($_.Line)" }
-            } else {
-              # 没有任何 [FAIL] 行 → 多半是**中途崩溃**：把日志尾部（含 traceback）贴出来
-              Get-Content run_all.log -Tail 15 | ForEach-Object { Write-Host "::error::$_" }
-            }
+            $lines = if ($fails) { @($fails | ForEach-Object { $_.Line }) } else { @(Get-Content run_all.log -Tail 20) }
+            foreach ($ln in $lines) { Write-Output "::error::$ln" }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "## run_all failed ($($lines.Count) lines)"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
+            foreach ($ln in $lines) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $ln }
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'
           }
           exit $rc
 
