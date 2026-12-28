@@ -1,0 +1,56 @@
+name: Windows tests (workbuddy)
+
+# 本工作流只挂在 `workbuddy` 分支（WorkBuddy 线）。
+# ⚠️ 仓库的 `main` 是另一条线（qoder 线，无共同祖先），不要用本文件去跑 main。
+on:
+  push:
+    branches: [workbuddy]
+  pull_request:
+    branches: [workbuddy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: auto-error-recovery
+    env:
+      # 隔离 HOME/TEMP 与数据目录：套件会创建大量临时目录，不隔离会污染 runner
+      HOME: ${{ github.workspace }}\.ci-home
+      USERPROFILE: ${{ github.workspace }}\.ci-home
+      TEMP: ${{ github.workspace }}\.ci-tmp
+      TMP: ${{ github.workspace }}\.ci-tmp
+      AER_DATA_DIR: ${{ github.workspace }}\.ci-data
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Create isolated directories
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:HOME, $env:TEMP, $env:AER_DATA_DIR | Out-Null
+
+      # 先跑冒烟（约 3 秒）：坏了立刻失败，不用等 2 分钟的主套件
+      - name: Run smoke (fast fail)
+        run: python -B -u test/smoke.py
+
+      # 交付闸门：597 项确定性断言（契约锁）
+      - name: Run main regression suite (597)
+        run: python -B -u test/run_all.py
+
+      - name: Run quick concurrency stress test
+        run: python -B -u test/stress_concurrency.py --quick
