@@ -55,12 +55,15 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -B -u test/run_all.py > run_all.log 2>&1
+          # ⚠️ 日志必须写到**技能目录之外**（仓库根）—— 写在技能目录里会被断言 #23
+          #    的「顶层条目白名单」抓住（实测：extra=['run_all.log']）。
+          LOG=../run_all.log
+          python -B -u test/run_all.py > "$LOG" 2>&1
           rc=$?
-          tail -25 run_all.log
+          tail -25 "$LOG"
           if [ "$rc" -ne 0 ]; then
-            grep '^\[FAIL\]' run_all.log | while IFS= read -r ln; do echo "::error::$ln"; done
-            { echo '## run_all failed'; echo '```'; tail -20 run_all.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep '^\[FAIL\]' "$LOG" | while IFS= read -r ln; do echo "::error::$ln"; done
+            { echo '## run_all failed'; echo '```'; tail -20 "$LOG"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit $rc
 
